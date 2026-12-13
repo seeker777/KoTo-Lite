@@ -74,7 +74,7 @@ rep(
                 translatePageLoader,
                 details.id,
                 batch,
-                details.source,
+                details.toContent().source,
                 translatePageFetcher,
             )
 ''',
