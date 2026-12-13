@@ -28,6 +28,8 @@ object TranslateProgressNotifier {
         total: Int,
         chapterIndex: Int = 0,
         chapterCount: Int = 0,
+        queueBase: Int = 0,
+        queueTotal: Int = 0,
     ): android.app.Notification {
         ensureChannel(context)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -37,8 +39,12 @@ object TranslateProgressNotifier {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openApp(context))
-        if (total > 0) {
-            builder.setProgress(total, done, false)
+        // The bar is the whole queue: a batch reads as one job, the text keeps the chapter's own
+        // page progress.
+        val barTotal = if (queueTotal > 0) queueTotal else total
+        if (barTotal > 0) {
+            val barDone = if (queueTotal > 0) (queueBase + done).coerceIn(0, barTotal) else done
+            builder.setProgress(barTotal, barDone, false)
         } else {
             builder.setProgress(0, 0, true)
         }
@@ -57,13 +63,17 @@ object TranslateProgressNotifier {
         total: Int,
         chapterIndex: Int = 0,
         chapterCount: Int = 0,
+        queueBase: Int = 0,
+        queueTotal: Int = 0,
     ) {
         if (total <= 0) return
         ensureChannel(context)
         if (!context.checkNotificationPermission(CHANNEL_ID)) return
         runCatching {
-            NotificationManagerCompat.from(context)
-                .notify(NOTIFICATION_ID, build(context, done, total, chapterIndex, chapterCount))
+            NotificationManagerCompat.from(context).notify(
+                NOTIFICATION_ID,
+                build(context, done, total, chapterIndex, chapterCount, queueBase, queueTotal),
+            )
         }
     }
 
@@ -89,7 +99,9 @@ object TranslateProgressNotifier {
 
     private fun openApp(context: Context): PendingIntent? {
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // No CLEAR_TOP: a tap brings the app back as it was, with the chapter list still on top.
+        // Clearing it finished the details screen, and with it the loader the queue was using.
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             PendingIntentCompat.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT, false)
         }.getOrNull()

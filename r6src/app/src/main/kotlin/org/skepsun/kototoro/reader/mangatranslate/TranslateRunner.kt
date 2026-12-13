@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.skepsun.kototoro.parsers.model.ContentPage
+import org.skepsun.kototoro.parsers.model.ContentSource
 import org.skepsun.kototoro.reader.domain.PageLoader
 import org.skepsun.kototoro.reader.ui.pager.ReaderPage
 import java.util.concurrent.ConcurrentHashMap
@@ -70,6 +71,17 @@ object TranslateRunner {
     @Volatile
     private var chapterJob: Job? = null
 
+    /** Fetches a page with no screen behind it: the queue's fallback when the reader's loader is gone. */
+    @Volatile
+    private var pageFetcher: TranslatePageFetcher? = null
+
+    @Volatile
+    private var pageSource: ContentSource? = null
+
+    /** Set when a chapter could not load a single page, so the rest of the queue stops with it. */
+    @Volatile
+    private var queueAborted: Boolean = false
+
     data class ChapterState(
         val total: Int,
         val done: Int,
@@ -78,6 +90,9 @@ object TranslateRunner {
         /** 1-based position of this chapter in the queue, and the queue size. Zero when alone. */
         val chapterIndex: Int = 0,
         val chapterCount: Int = 0,
+        /** Pages finished before this chapter and pages in the whole queue, for the progress bar. */
+        val queueBase: Int = 0,
+        val queueTotal: Int = 0,
     )
 
     @Volatile
@@ -427,12 +442,14 @@ object TranslateRunner {
      * original and the chapter moves on. Nothing here is allowed to throw, so one bad bubble can
      * never stop a queue.
      */
+    private enum class PageOutcome { DONE, SKIPPED, FAILED }
+
     private suspend fun translateOnePage(
         context: Context,
         loader: PageLoader,
         page: ContentPage,
         pinned: Boolean,
-    ): Boolean {
+    ): PageOutcome {
         val store = cache(context)
         val overlay = TranslateSettings.isOverlayBackground(context)
         val cachedKey = store.key(page.id, overlay, FAST_TAG)
@@ -440,14 +457,14 @@ object TranslateRunner {
         if (cached != null && store.isRenderCurrent(cachedKey)) {
             if (pinned) store.promote(cachedKey)
             hydrate(context, page.id)
-            return true
+            return PageOutcome.DONE
         }
         // A page translated by an older renderer keeps its translation: only the drawing is redone.
         val reuse = cached?.first
         repeat(2) { attempt ->
             val state = TranslateStore.mutable(page.id)
-            if (state.value is TranslateState.Done) return true
-            if (state.value is TranslateState.Skipped) return false
+            if (state.value is TranslateState.Done) return PageOutcome.DONE
+            if (state.value is TranslateState.Skipped) return PageOutcome.SKIPPED
             state.value = TranslateState.Loading
             var error: Throwable? = null
             try {
@@ -470,8 +487,8 @@ object TranslateRunner {
             } catch (e: Throwable) {
                 error = e
             }
-            if (state.value is TranslateState.Done) return true
-            if (state.value is TranslateState.Skipped) return false
+            if (state.value is TranslateState.Done) return PageOutcome.DONE
+            if (state.value is TranslateState.Skipped) return PageOutcome.SKIPPED
             error?.let {
                 TranslateStore.record(
                     "page retry page=${page.id} attempt=${attempt + 1}: ${it.message ?: it::class.java.simpleName}",
@@ -481,7 +498,7 @@ object TranslateRunner {
         // Given up: the reader draws the original page for it.
         TranslateStore.mutable(page.id).value = TranslateState.Idle
         TranslateStore.record("page given up page=${page.id}")
-        return false
+        return PageOutcome.FAILED
     }
 
     /** Translates the pages after the current one, so they are ready before he reaches them. */
@@ -518,6 +535,8 @@ object TranslateRunner {
         mangaId: Long = TranslateSettings.currentMangaId(context),
         chapterIndex: Int = 0,
         chapterCount: Int = 0,
+        queueBase: Int = 0,
+        queueTotal: Int = 0,
     ) {
         if (pages.isEmpty()) return
         if (!TranslateSettings.isEnabledGlobally(context) || TranslateSettings.isMangaExcluded(context, mangaId)) return
@@ -558,26 +577,41 @@ object TranslateRunner {
             chapterId,
             ChapterTranslationStatus.Status(ChapterTranslationStatus.State.RUNNING, 0, pages.size),
         )
-        chapterStateFlow.value = ChapterState(pages.size, 0, 0, true, chapterIndex, chapterCount)
-        TranslateProgressNotifier.progress(context, 0, pages.size, chapterIndex, chapterCount)
+        chapterStateFlow.value = ChapterState(
+            pages.size, 0, 0, true, chapterIndex, chapterCount, queueBase, queueTotal,
+        )
+        TranslateProgressNotifier.progress(
+            context, 0, pages.size, chapterIndex, chapterCount, queueBase, queueTotal,
+        )
         var done = 0
         var failed = 0
+        var skipped = 0
         try {
             pages.chunked(2).forEach { chunk ->
                 coroutineScope {
                     chunk.map { page ->
                         async {
                             runCatching { translateOnePage(context, loader, page, pinned = true) }
-                                .getOrDefault(false)
+                                .getOrDefault(PageOutcome.FAILED)
                         }
-                    }.awaitAll().forEach { ok -> if (ok) done++ else failed++ }
+                    }.awaitAll().forEach { outcome ->
+                        when (outcome) {
+                            PageOutcome.DONE -> done++
+                            PageOutcome.SKIPPED -> skipped++
+                            PageOutcome.FAILED -> failed++
+                        }
+                    }
                 }
                 ChapterTranslationStatus.set(
                     chapterId,
                     ChapterTranslationStatus.Status(ChapterTranslationStatus.State.RUNNING, done, pages.size),
                 )
-                chapterStateFlow.value = ChapterState(pages.size, done, failed, true, chapterIndex, chapterCount)
-                TranslateProgressNotifier.progress(context, done, pages.size, chapterIndex, chapterCount)
+                chapterStateFlow.value = ChapterState(
+                    pages.size, done, failed, true, chapterIndex, chapterCount, queueBase, queueTotal,
+                )
+                TranslateProgressNotifier.progress(
+                    context, done, pages.size, chapterIndex, chapterCount, queueBase, queueTotal,
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -606,8 +640,18 @@ object TranslateRunner {
             // Finished, even with pages that failed: only a run that never reached this point is
             // still pending, so a partial chapter is never picked up again on its own.
             TranslateSettings.removePendingChapter(context, chapterId)
-            chapterStateFlow.value = ChapterState(pages.size, done, failed, false, chapterIndex, chapterCount)
-            if (done > 0) {
+            chapterStateFlow.value = ChapterState(
+                pages.size, done, failed, false, chapterIndex, chapterCount, queueBase, queueTotal,
+            )
+            // A chapter that could not load one single page is not a translation. Say it, and stop
+            // the queue instead of walking through the rest of it and reporting nothing.
+            val unusable = done == 0 && skipped == 0 && failed > 0
+            if (unusable) {
+                queueAborted = true
+                TranslateStore.record("chapter unusable chapter=$chapterId failed=$failed")
+                TranslateProgressNotifier.cancel(context)
+                TranslateNotice.show(context, "مقدرتش أترجم الفصل — مقدرتش أحمّل الصفحات")
+            } else if (done > 0) {
                 TranslateProgressNotifier.finished(context, done, pages.size)
             } else {
                 TranslateProgressNotifier.cancel(context)
@@ -640,26 +684,43 @@ object TranslateRunner {
         pageLoader: PageLoader,
         mangaId: Long,
         batch: List<ChapterBatch>,
+        source: ContentSource? = null,
+        fetcher: TranslatePageFetcher? = null,
     ) {
         if (batch.isEmpty()) return
         val app = context.applicationContext
         this.loader = pageLoader
+        this.pageSource = source
+        if (fetcher != null) this.pageFetcher = fetcher
+        // Only the chapters that will actually run are numbered, so the count never jumps over the
+        // ones that were already translated.
+        val runnable = batch.filter {
+            it.pages.isNotEmpty() && !ChapterTranslationStatus.isDone(it.chapterId)
+        }
+        if (runnable.isEmpty()) return
+        val queueTotal = runnable.sumOf { it.pages.size }
         scope.launch {
+            queueAborted = false
             beginQueue(app)
+            var queueBase = 0
             try {
-                for ((index, chapter) in batch.withIndex()) {
-                    if (ChapterTranslationStatus.isDone(chapter.chapterId)) continue
-                    if (chapter.pages.isEmpty()) continue
+                for ((index, chapter) in runnable.withIndex()) {
+                    if (queueAborted) {
+                        TranslateStore.record("queue stopped after chapter=${chapter.chapterId}")
+                        break
+                    }
                     try {
                         translateChapterPages(
                             app,
                             pageLoader,
                             chapter.chapterId,
                             chapter.pages,
-                            notify = batch.size == 1,
+                            notify = runnable.size == 1,
                             mangaId = mangaId,
                             chapterIndex = index + 1,
-                            chapterCount = batch.size,
+                            chapterCount = runnable.size,
+                            queueBase = queueBase,
+                            queueTotal = queueTotal,
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -668,6 +729,7 @@ object TranslateRunner {
                             "queue chapter=${chapter.chapterId} failed: ${e.message ?: e::class.java.simpleName}",
                         )
                     }
+                    queueBase += chapter.pages.size
                 }
             } finally {
                 endQueue(app)
@@ -743,13 +805,17 @@ object TranslateRunner {
     private suspend fun loadBitmap(context: Context, loader: PageLoader, page: ContentPage): Bitmap? =
         withContext(Dispatchers.IO) {
             val uri = runCatching { loader.loadPage(page, force = false) }.getOrNull()
-                ?: return@withContext null
-            var bitmap = decode(context, uri)
-            if (bitmap == null) {
+            if (uri != null) {
+                decode(context, uri)?.let { return@withContext it }
                 val converted = runCatching { loader.convertBimap(uri) }.getOrNull()
-                if (converted != null && converted != uri) bitmap = decode(context, converted)
+                if (converted != null && converted != uri) {
+                    decode(context, converted)?.let { return@withContext it }
+                }
             }
-            bitmap
+            // The reader's loader dies with the details screen: its scope is cancelled and every
+            // page fails. The queue keeps its own way to the page, so it does not stop there.
+            val fetcher = pageFetcher ?: return@withContext null
+            fetcher.load(pageSource ?: page.source, page)
         }
 
     private fun decode(context: Context, uri: Uri): Bitmap? = runCatching {

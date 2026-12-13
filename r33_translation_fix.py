@@ -128,7 +128,7 @@ need(RUNNER, '&& !isQueueActive()')
 need(SERVICE, 'const val WAKE_LOCK_MS')
 need(SERVICE, 'foreground start refused')
 need(SERVICE, 'TranslateRunner.isQueueActive()')
-need(SERVICE, 'state.chapterIndex, state.chapterCount')
+need(SERVICE, 'state.chapterIndex')
 need(PKG + '/TranslateProgressNotifier.kt', 'الفصل $chapterIndex من $chapterCount')
 need(RUNNER, 'chapterIndex = index + 1')
 

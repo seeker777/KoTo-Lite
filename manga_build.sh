@@ -282,6 +282,12 @@ python3 lite/r33_translation_fix.py
 git add -A
 git commit -q -m "keep the chapter queue in the foreground"
 
+### r34: the queue fetches its own pages, reports a chapter it could not translate, and its
+### notification opens the app without finishing the chapter list
+python3 lite/r34_translation_fix.py
+git add -A
+git commit -q -m "a chapter queue that outlives its screen"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
