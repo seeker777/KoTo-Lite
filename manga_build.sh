@@ -267,6 +267,11 @@ python3 lite/r30_upstream_267.py
 git add -A
 git commit -q -m "rebuild on upstream 2.6.7"
 
+### r31: a bubble that two tiles both read is drawn once, on either engine
+python3 lite/r31_translation_fix.py
+git add -A
+git commit -q -m "draw a duplicated bubble once"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re

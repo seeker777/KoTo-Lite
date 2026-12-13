@@ -271,7 +271,11 @@ object TranslateRunner {
                 val page_ = loadBitmap(context, loader, page)
                     ?: throw IllegalStateException("page image is not available")
                 bitmap = page_
-                val blocks = reuseBlocks ?: engine.read(page_, TranslateSettings.SOURCE_LANGUAGE)
+                val rawBlocks = reuseBlocks ?: engine.read(page_, TranslateSettings.SOURCE_LANGUAGE)
+                val blocks = engine.dedupe(rawBlocks)
+                if (blocks.size != rawBlocks.size) {
+                    TranslateStore.record("deduped ${rawBlocks.size}->${blocks.size} page=${page.id}")
+                }
                 if (blocks.sumOf { block -> block.original.count { it.isLetter() } } < MIN_OCR_LETTERS) {
                     // No usable text: draw the original and do not contact either translator.
                     state.value = TranslateState.Skipped

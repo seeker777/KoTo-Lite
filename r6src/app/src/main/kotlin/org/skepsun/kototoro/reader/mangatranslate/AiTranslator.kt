@@ -39,12 +39,17 @@ class AiTranslator {
     suspend fun translate(config: AiConfig, texts: List<String>): List<String> = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext emptyList()
         if (config.apiKey.isBlank()) throw IllegalStateException("no api key")
-        val prompt = buildPrompt(texts)
+        // The same line twice in one prompt is what makes a model echo it back: ask once, map back.
+        val unique = LinkedHashSet(texts).toList()
+        val prompt = buildPrompt(unique)
         val raw = when (config.provider) {
             AiProvider.GEMINI -> callGemini(config, prompt)
             AiProvider.OPENAI -> callOpenAi(config, prompt)
         }
-        parse(raw, texts.size)
+        val answers = parse(raw, unique.size)
+        val byText = HashMap<String, String>(unique.size)
+        unique.forEachIndexed { index, text -> byText[text] = answers[index] }
+        texts.map { text -> byText[text].orEmpty() }
     }
 
     suspend fun translateOne(config: AiConfig, text: String): String =

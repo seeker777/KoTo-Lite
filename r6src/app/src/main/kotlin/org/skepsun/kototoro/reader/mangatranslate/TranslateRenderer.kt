@@ -41,12 +41,37 @@ object TranslateRenderer {
     )
 
     private class Group(val rect: RectF, val blocks: MutableList<TranslateBlock>) {
+        /**
+         * The group's text, in reading order. A block whose text is already in the group is dropped,
+         * and a block that merely extends it replaces it, so one bubble can never read twice even
+         * when two overlapping boxes carried the same line.
+         */
         val text: String
-            get() = blocks
-                .sortedWith(compareBy({ it.top }, { -it.right }))
-                .joinToString(" ") { it.translated.trim() }
-                .replace(Regex("\\s+"), " ")
-                .trim()
+            get() {
+                val joined = StringBuilder()
+                for (block in blocks.sortedWith(compareBy({ it.top }, { -it.right }))) {
+                    val piece = block.translated.trim().replace(Regex("\\s+"), " ")
+                    if (piece.isEmpty()) continue
+                    val soFar = joined.toString()
+                    if (soFar.isNotEmpty()) {
+                        val plain = comparable(piece)
+                        val seen = comparable(soFar)
+                        if (plain.isEmpty()) continue
+                        if (seen.contains(plain)) continue
+                        if (plain.contains(seen)) joined.setLength(0)
+                    }
+                    if (joined.isNotEmpty()) joined.append(' ')
+                    joined.append(piece)
+                }
+                return joined.toString().trim()
+            }
+    }
+
+    /** Letters and digits only, so punctuation or diacritics cannot hide the same line twice. */
+    private fun comparable(text: String): String = buildString(text.length) {
+        for (ch in text.lowercase()) {
+            if (ch.isLetterOrDigit()) append(ch)
+        }
     }
 
     private class Placed(

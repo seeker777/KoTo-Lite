@@ -63,14 +63,14 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
         source: String,
         target: String,
     ): List<TranslateBlock> {
-        if (blocks.isEmpty()) return emptyList()
-        val translations = translateAll(blocks.map { it.original }.distinct(), source, target)
-        val filled = blocks.mapNotNull { block ->
+        val unique = dedupe(blocks)
+        if (unique.isEmpty()) return emptyList()
+        val translations = translateAll(unique.map { it.original }.distinct(), source, target)
+        return unique.mapNotNull { block ->
             val translated = translations[block.original]?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             block.copy(translated = translated)
         }
-        return mergeOverlaps(filled)
     }
 
     suspend fun translate(bitmap: Bitmap, source: String, target: String): List<TranslateBlock> =
@@ -119,13 +119,17 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
         }
     }
 
-    /** Two tiles that overlap can report the same bubble twice; keep the larger box once. */
-    private fun mergeOverlaps(blocks: List<TranslateBlock>): List<TranslateBlock> {
+    /**
+     * Two tiles that overlap can report the same bubble twice. Keep the larger box once, so no
+     * engine, and no renderer behind it, ever sees the same bubble as two boxes. Runs on the
+     * recognised text, before anything is translated.
+     */
+    fun dedupe(blocks: List<TranslateBlock>): List<TranslateBlock> {
         if (blocks.size <= 1) return blocks
         val kept = ArrayList<TranslateBlock>(blocks.size)
         for (block in blocks.sortedByDescending { it.width * it.height }) {
             val duplicate = kept.any { other ->
-                sameText(other.translated, block.translated) && overlaps(other, block)
+                sameText(other.original, block.original) && overlaps(other, block)
             }
             if (!duplicate) kept.add(block)
         }
@@ -133,10 +137,20 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
     }
 
     private fun sameText(a: String, b: String): Boolean {
-        val x = a.lowercase().trim()
-        val y = b.lowercase().trim()
+        val x = comparable(a)
+        val y = comparable(b)
         if (x.isEmpty() || y.isEmpty()) return false
         return x == y || x.contains(y) || y.contains(x)
+    }
+
+    /**
+     * Letters and digits only. Punctuation and diacritics differ between two reads of the same
+     * bubble ("Disappear.." and "Disappear?"), and must not hide the duplicate.
+     */
+    private fun comparable(text: String): String = buildString(text.length) {
+        for (ch in text.lowercase()) {
+            if (ch.isLetterOrDigit()) append(ch)
+        }
     }
 
     private fun overlaps(a: TranslateBlock, b: TranslateBlock): Boolean {

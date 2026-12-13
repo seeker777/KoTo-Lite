@@ -307,7 +307,7 @@ class TranslateCache(context: Context) {
         const val VERSION = 4
 
         /** Bumped whenever the drawing changes: a stored page from an older one is drawn again. */
-        const val RENDER_VERSION = 4
+        const val RENDER_VERSION = 5
         const val MAX_BYTES = 150L * 1024L * 1024L
     }
 }
