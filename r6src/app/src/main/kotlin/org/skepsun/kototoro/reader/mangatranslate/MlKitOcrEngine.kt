@@ -4,8 +4,11 @@ import android.graphics.Bitmap
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -24,12 +27,45 @@ class MlKitOcrEngine : OcrEngine {
 
     override val id: String = "mlkit"
 
-    private val recognizer by lazy {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    /**
+     * One recogniser works on one page at a time, so tiles from the same page (and pages from the
+     * same chapter) would queue behind a single client. Two clients behind one gate keep the CPU
+     * busy without letting the queue run away with the phone.
+     */
+    private val permits = Semaphore(OCR_CONCURRENCY)
+    private val clients = ArrayDeque<TextRecognizer>()
+    private val clientsLock = Any()
+
+    private fun obtain(): TextRecognizer = synchronized(clientsLock) {
+        clients.removeFirstOrNull()
+    } ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    private fun give(recognizer: TextRecognizer) {
+        synchronized(clientsLock) {
+            if (clients.size < OCR_CONCURRENCY) {
+                clients.addLast(recognizer)
+                return
+            }
+        }
+        runCatching { recognizer.close() }
     }
 
     override suspend fun read(bitmap: Bitmap, language: String): List<TranslateBlock> =
+        permits.withPermit { readWith(obtain(), bitmap) }
+
+    private suspend fun readWith(recognizer: TextRecognizer, bitmap: Bitmap): List<TranslateBlock> =
         withContext(Dispatchers.IO) {
+            try {
+                readBlocks(recognizer, bitmap)
+            } finally {
+                give(recognizer)
+            }
+        }
+
+    private suspend fun readBlocks(
+        recognizer: TextRecognizer,
+        bitmap: Bitmap,
+    ): List<TranslateBlock> = withContext(Dispatchers.IO) {
             val image = InputImage.fromBitmap(bitmap, 0)
             val result = Tasks.await(recognizer.process(image), 60, TimeUnit.SECONDS)
             val width = bitmap.width.toFloat()
@@ -102,6 +138,10 @@ class MlKitOcrEngine : OcrEngine {
             TranslateStore.record("ocr lines=$lineCount blocks=${blocks.size}")
             blocks
         }
+
+    private companion object {
+        const val OCR_CONCURRENCY = 2
+    }
 
     /**
      * Two blocks belong to the same bubble when one sits right under the other, they overlap, and

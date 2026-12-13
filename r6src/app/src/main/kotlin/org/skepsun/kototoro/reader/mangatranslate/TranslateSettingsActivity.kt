@@ -661,6 +661,27 @@ private fun TranslateSettingsScreen(activity: ComponentActivity) {
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        // One tap puts the trail and the per-page timings on the clipboard, so a slow chapter can
+        // be read back instead of guessed at.
+        Button(
+            onClick = {
+                runCatching {
+                    val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(
+                        android.content.ClipData.newPlainText("translate trail", TranslateStore.trailText()),
+                    )
+                    android.widget.Toast.makeText(
+                        activity,
+                        "تم نسخ سجل الترجمة",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            Text("نسخ سجل الترجمة")
+        }
         Button(
             onClick = {
                 cache.clear()

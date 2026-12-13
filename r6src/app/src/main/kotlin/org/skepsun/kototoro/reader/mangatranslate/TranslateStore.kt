@@ -13,6 +13,7 @@ object TranslateStore {
 
     private val states = ConcurrentHashMap<Long, MutableStateFlow<TranslateState>>()
     private val trail = ArrayDeque<String>()
+    private val timings = ArrayDeque<String>()
 
     fun flow(pageId: Long): StateFlow<TranslateState> = mutable(pageId)
 
@@ -36,7 +37,26 @@ object TranslateStore {
         }
     }
 
-    fun trailText(): String = synchronized(trail) { trail.joinToString("\n") }
+    /**
+     * Where a page's time went. Kept apart from the trail and much longer, so one chapter can be
+     * read back line by line instead of being guessed at.
+     */
+    fun timing(line: String) {
+        synchronized(timings) {
+            timings.addLast(line)
+            while (timings.size > TIMING_LINES) timings.removeFirst()
+        }
+    }
+
+    fun timingText(): String = synchronized(timings) { timings.joinToString("\n") }
+
+    fun trailText(): String {
+        val head = synchronized(trail) { trail.joinToString("\n") }
+        val body = timingText()
+        return if (body.isEmpty()) head else head + "\n\n" + body
+    }
+
+    private const val TIMING_LINES = 60
 }
 
 fun TranslateState.label(): String = when (this) {

@@ -26,34 +26,50 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
 
     private val translateSemaphore = Semaphore(TRANSLATE_CONCURRENCY)
 
+    /** Tiles of one page read side by side: two at a time keeps the memory of a long strip sane. */
+    private val tilePermits = Semaphore(TILE_CONCURRENCY)
+
     /** Reads the page and returns its bubbles with the original text only. */
     suspend fun read(bitmap: Bitmap, source: String): List<TranslateBlock> =
         withContext(Dispatchers.IO) {
             val tiles = planTiles(bitmap.width, bitmap.height)
-            val collected = ArrayList<TranslateBlock>()
-            var lastError: Throwable? = null
-            var anySucceeded = false
-            for (tile in tiles) {
-                val fullPage = tile.y0 == 0 && tile.y1 == bitmap.height
-                val region = try {
-                    if (fullPage) bitmap else Bitmap.createBitmap(bitmap, 0, tile.y0, bitmap.width, tile.y1 - tile.y0)
-                } catch (e: Exception) {
-                    lastError = e
-                    continue
-                }
-                try {
-                    val blocks = ocr.read(region, source)
-                    collected.addAll(mapToPage(blocks, tile, bitmap.height))
-                    anySucceeded = true
-                } catch (e: Exception) {
-                    lastError = e
-                } finally {
-                    if (region !== bitmap) region.recycle()
-                }
+            // A tall strip is several tiles. Reading them one after another put the whole page's
+            // OCR on one thread; two at a time halves that without piling up bitmaps.
+            val lastError = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val anySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
+            val results = coroutineScope {
+                tiles.map { tile ->
+                    async {
+                        tilePermits.withPermit {
+                            val fullPage = tile.y0 == 0 && tile.y1 == bitmap.height
+                            val region = try {
+                                if (fullPage) {
+                                    bitmap
+                                } else {
+                                    Bitmap.createBitmap(bitmap, 0, tile.y0, bitmap.width, tile.y1 - tile.y0)
+                                }
+                            } catch (e: Exception) {
+                                lastError.compareAndSet(null, e)
+                                return@withPermit emptyList()
+                            }
+                            try {
+                                val blocks = ocr.read(region, source)
+                                anySucceeded.set(true)
+                                mapToPage(blocks, tile, bitmap.height)
+                            } catch (e: Exception) {
+                                lastError.compareAndSet(null, e)
+                                emptyList()
+                            } finally {
+                                if (region !== bitmap) region.recycle()
+                            }
+                        }
+                    }
+                }.awaitAll()
             }
-            if (!anySucceeded) {
-                throw lastError ?: IllegalStateException("could not read this page")
+            if (!anySucceeded.get()) {
+                throw lastError.get() ?: IllegalStateException("could not read this page")
             }
+            val collected = results.flatten()
             val readable = collected.filter { it.original.isNotBlank() }
             val grouped = groupBubbles(readable)
             if (grouped.size != readable.size) {
@@ -220,5 +236,8 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
         const val TILE_OVERLAP = 0.04f
         const val MAX_TILES = 20
         const val TRANSLATE_CONCURRENCY = 6
+
+        /** Tiles of one page read at the same time. */
+        const val TILE_CONCURRENCY = 2
     }
 }

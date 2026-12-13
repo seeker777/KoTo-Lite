@@ -11,12 +11,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -41,7 +45,7 @@ object TranslateRunner {
     private val engine = PageTranslationEngine(MlKitOcrEngine())
     private val ai = AiTranslator()
     private val jobs = ConcurrentHashMap<Long, Job>()
-    private val semaphore = Semaphore(2)
+    private val semaphore = Semaphore(PAGE_CONCURRENCY)
 
     @Volatile
     private var cache: TranslateCache? = null
@@ -279,25 +283,39 @@ object TranslateRunner {
         pinned: Boolean,
         fastOnly: Boolean = false,
         reuseBlocks: List<TranslateBlock>? = null,
+        preloaded: Bitmap? = null,
     ) {
         val store = cache(context)
         val overlay = TranslateSettings.isOverlayBackground(context)
         val config = if (fastOnly || reuseBlocks != null) null else aiConfig(context)
         val mode = if (fastOnly) TranslateEngine.FAST else TranslateSettings.engine(context)
         var bitmap: Bitmap? = null
+        val startedAt = System.currentTimeMillis()
+        var fetchMs = 0L
+        var ocrMs = 0L
+        var translateMs = 0L
+        var renderMs = 0L
         try {
             semaphore.withPermit {
                 if (!force) {
                     val hit = hydrate(context, page.id) as? TranslateState.Done
                     if (hit != null) {
                         state.value = hit
+                        preloaded?.let { if (!it.isRecycled) it.recycle() }
                         return@withPermit
                     }
                 }
-                val page_ = loadBitmap(context, loader, page)
-                    ?: throw IllegalStateException("page image is not available")
+                val fetchStarted = System.currentTimeMillis()
+                val loaded = preloaded?.takeIf { !it.isRecycled } ?: loadBitmap(context, loader, page)
+                fetchMs = System.currentTimeMillis() - fetchStarted
+                val page_ = loaded ?: throw IllegalStateException("page image is not available")
                 bitmap = page_
-                val rawBlocks = reuseBlocks ?: engine.read(page_, TranslateSettings.SOURCE_LANGUAGE)
+                val rawBlocks = reuseBlocks ?: run {
+                    val ocrStarted = System.currentTimeMillis()
+                    val read = engine.read(page_, TranslateSettings.SOURCE_LANGUAGE)
+                    ocrMs += System.currentTimeMillis() - ocrStarted
+                    read
+                }
                 val blocks = engine.dedupe(rawBlocks)
                 if (blocks.size != rawBlocks.size) {
                     TranslateStore.record("deduped ${rawBlocks.size}->${blocks.size} page=${page.id}")
@@ -310,13 +328,20 @@ object TranslateRunner {
                 }
 
                 if (mode != TranslateEngine.AI) {
-                    val fastBlocks = reuseBlocks ?: engine.translateBlocks(
-                        blocks,
-                        TranslateSettings.SOURCE_LANGUAGE,
-                        TranslateSettings.TARGET_LANGUAGE,
-                    )
+                    val fastBlocks = reuseBlocks ?: run {
+                        val translateStarted = System.currentTimeMillis()
+                        val translatedBlocks = engine.translateBlocks(
+                            blocks,
+                            TranslateSettings.SOURCE_LANGUAGE,
+                            TranslateSettings.TARGET_LANGUAGE,
+                        )
+                        translateMs += System.currentTimeMillis() - translateStarted
+                        translatedBlocks
+                    }
                     if (fastBlocks.isEmpty()) throw IllegalStateException("no text found on this page")
+                    val renderStarted = System.currentTimeMillis()
                     publish(context, page_, page.id, fastBlocks, overlay, store.key(page.id, overlay, FAST_TAG), state, "fast", pinned)
+                    renderMs += System.currentTimeMillis() - renderStarted
                 }
 
                 if (config != null) {
@@ -329,7 +354,10 @@ object TranslateRunner {
                         return@withPermit
                     }
                     val translated = try {
-                        ai.translate(config, blocks.map { it.original })
+                        val translateStarted = System.currentTimeMillis()
+                        ai.translate(config, blocks.map { it.original }).also {
+                            translateMs += System.currentTimeMillis() - translateStarted
+                        }
                     } catch (e: Throwable) {
                         TranslateStore.record("ai failed page=${page.id}: ${e.message}")
                         if (e.message?.contains("429") == true) {
@@ -343,6 +371,7 @@ object TranslateRunner {
                         if (text.isBlank()) null else block.copy(translated = text)
                     }
                     if (aiBlocks.isEmpty()) return@withPermit
+                    val aiRenderStarted = System.currentTimeMillis()
                     publish(
                         context,
                         page_,
@@ -354,6 +383,7 @@ object TranslateRunner {
                         "ai ${config.model}",
                         pinned,
                     )
+                    renderMs += System.currentTimeMillis() - aiRenderStarted
                     TranslateStore.record("ai page=${page.id} model=${config.model} bubbles=${aiBlocks.size}")
                 }
             }
@@ -365,6 +395,11 @@ object TranslateRunner {
         } finally {
             bitmap?.let { if (!it.isRecycled) it.recycle() }
             jobs.remove(page.id)
+            // Where the page's time went, so a slow queue can be read back instead of guessed at.
+            TranslateStore.timing(
+                "page=${page.id} fetch=${fetchMs} ocr=${ocrMs} tr=${translateMs} " +
+                    "render=${renderMs} total=${System.currentTimeMillis() - startedAt}",
+            )
         }
     }
 
@@ -449,6 +484,7 @@ object TranslateRunner {
         loader: PageLoader,
         page: ContentPage,
         pinned: Boolean,
+        preloaded: Bitmap? = null,
     ): PageOutcome {
         val store = cache(context)
         val overlay = TranslateSettings.isOverlayBackground(context)
@@ -457,14 +493,21 @@ object TranslateRunner {
         if (cached != null && store.isRenderCurrent(cachedKey)) {
             if (pinned) store.promote(cachedKey)
             hydrate(context, page.id)
+            preloaded?.let { if (!it.isRecycled) it.recycle() }
             return PageOutcome.DONE
         }
         // A page translated by an older renderer keeps its translation: only the drawing is redone.
         val reuse = cached?.first
         repeat(2) { attempt ->
             val state = TranslateStore.mutable(page.id)
-            if (state.value is TranslateState.Done) return PageOutcome.DONE
-            if (state.value is TranslateState.Skipped) return PageOutcome.SKIPPED
+            if (state.value is TranslateState.Done) {
+                preloaded?.let { if (!it.isRecycled) it.recycle() }
+                return PageOutcome.DONE
+            }
+            if (state.value is TranslateState.Skipped) {
+                preloaded?.let { if (!it.isRecycled) it.recycle() }
+                return PageOutcome.SKIPPED
+            }
             state.value = TranslateState.Loading
             var error: Throwable? = null
             try {
@@ -478,6 +521,7 @@ object TranslateRunner {
                         pinned,
                         fastOnly = true,
                         reuseBlocks = reuse,
+                        preloaded = if (attempt == 0) preloaded else null,
                     )
                 }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -583,35 +627,75 @@ object TranslateRunner {
         TranslateProgressNotifier.progress(
             context, 0, pages.size, chapterIndex, chapterCount, queueBase, queueTotal,
         )
-        var done = 0
+        // Pages that were already translated count as done before the work starts.
+        var done = pages.size - missing.size
         var failed = 0
         var skipped = 0
+        chapterStateFlow.value = ChapterState(
+            pages.size, done, 0, true, chapterIndex, chapterCount, queueBase, queueTotal,
+        )
+        TranslateProgressNotifier.progress(
+            context, done, pages.size, chapterIndex, chapterCount, queueBase, queueTotal,
+        )
+        val updates = Mutex()
         try {
-            pages.chunked(2).forEach { chunk ->
-                coroutineScope {
-                    chunk.map { page ->
-                        async {
-                            runCatching { translateOnePage(context, loader, page, pinned = true) }
-                                .getOrDefault(PageOutcome.FAILED)
+            coroutineScope {
+                // One page is fetched while the workers translate the ones before it, so the
+                // download no longer sits on the critical path of every page.
+                val images = Channel<Pair<ContentPage, Deferred<Bitmap?>>>(capacity = 1)
+                launch {
+                    try {
+                        for (page in missing) {
+                            images.send(page to async(Dispatchers.IO) { loadBitmap(context, loader, page) })
                         }
-                    }.awaitAll().forEach { outcome ->
-                        when (outcome) {
-                            PageOutcome.DONE -> done++
-                            PageOutcome.SKIPPED -> skipped++
-                            PageOutcome.FAILED -> failed++
+                    } finally {
+                        images.close()
+                    }
+                }
+                repeat(minOf(PAGE_WORKERS, missing.size)) {
+                    launch {
+                        for ((page, image) in images) {
+                            val preloaded = runCatching { image.await() }.getOrNull()
+                            val outcome = runCatching {
+                                translateOnePage(context, loader, page, pinned = true, preloaded = preloaded)
+                            }.getOrDefault(PageOutcome.FAILED)
+                            updates.withLock {
+                                when (outcome) {
+                                    PageOutcome.DONE -> done++
+                                    PageOutcome.SKIPPED -> skipped++
+                                    PageOutcome.FAILED -> failed++
+                                }
+                                ChapterTranslationStatus.set(
+                                    chapterId,
+                                    ChapterTranslationStatus.Status(
+                                        ChapterTranslationStatus.State.RUNNING,
+                                        done,
+                                        pages.size,
+                                    ),
+                                )
+                                chapterStateFlow.value = ChapterState(
+                                    pages.size,
+                                    done,
+                                    failed,
+                                    true,
+                                    chapterIndex,
+                                    chapterCount,
+                                    queueBase,
+                                    queueTotal,
+                                )
+                                TranslateProgressNotifier.progress(
+                                    context,
+                                    done,
+                                    pages.size,
+                                    chapterIndex,
+                                    chapterCount,
+                                    queueBase,
+                                    queueTotal,
+                                )
+                            }
                         }
                     }
                 }
-                ChapterTranslationStatus.set(
-                    chapterId,
-                    ChapterTranslationStatus.Status(ChapterTranslationStatus.State.RUNNING, done, pages.size),
-                )
-                chapterStateFlow.value = ChapterState(
-                    pages.size, done, failed, true, chapterIndex, chapterCount, queueBase, queueTotal,
-                )
-                TranslateProgressNotifier.progress(
-                    context, done, pages.size, chapterIndex, chapterCount, queueBase, queueTotal,
-                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -827,6 +911,12 @@ object TranslateRunner {
             }
         }
     }.getOrNull()
+
+    /** Pages translated at the same time in a chapter run. */
+    private const val PAGE_WORKERS = 3
+
+    /** Pages whose image may be open at once: the workers plus the one fetched ahead of them. */
+    private const val PAGE_CONCURRENCY = 3
 
     private const val MIN_OCR_LETTERS = 5
     private const val FAST_TAG = "fast"

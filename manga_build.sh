@@ -288,6 +288,12 @@ python3 lite/r34_translation_fix.py
 git add -A
 git commit -q -m "a chapter queue that outlives its screen"
 
+### r35: the queue's throughput: three pages in flight, tiles side by side, one resolution per
+### queue, images in the page cache, and per-phase timings in the trail
+python3 lite/r35_translation_fix.py
+git add -A
+git commit -q -m "a faster chapter queue"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
