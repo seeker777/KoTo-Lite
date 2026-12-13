@@ -15,9 +15,10 @@ import kotlin.math.min
  * On-device text detection with ML Kit. The page image never leaves the phone; only the text that
  * comes out of here goes to the translation endpoint.
  *
- * ML Kit splits a bubble into several blocks when its line spacing changes, which used to send half
- * sentences to the translator. Lines are grouped into one paragraph per bubble here, so each bubble
- * is translated as a whole sentence and drawn as one wrapped block.
+ * One ML Kit text block is one bubble: its lines are joined into a single string, so a narration box
+ * whose lines are spaced far apart is translated as one sentence and drawn in one box. Only blocks
+ * that sit tightly one under the other are joined further, which covers a bubble ML Kit itself split
+ * in two without ever joining two separate bubbles.
  */
 class MlKitOcrEngine : OcrEngine {
 
@@ -35,46 +36,62 @@ class MlKitOcrEngine : OcrEngine {
             val height = bitmap.height.toFloat()
             if (width <= 0f || height <= 0f) return@withContext emptyList()
 
-            val lines = ArrayList<Line>()
+            var lineCount = 0
+            val areas = ArrayList<Area>()
             for (block in result.textBlocks) {
+                val texts = ArrayList<String>()
+                var left = Float.MAX_VALUE
+                var top = Float.MAX_VALUE
+                var right = -Float.MAX_VALUE
+                var bottom = -Float.MAX_VALUE
+                var lineHeight = 0f
                 for (line in block.lines) {
                     val box = line.boundingBox ?: continue
                     val text = line.text.trim()
                     if (text.length < 2 || text.none { it.isLetterOrDigit() }) continue
-                    lines.add(
-                        Line(
-                            text = text,
-                            left = box.left.toFloat(),
-                            top = box.top.toFloat(),
-                            right = box.right.toFloat(),
-                            bottom = box.bottom.toFloat(),
-                        ),
-                    )
+                    texts.add(text)
+                    lineCount++
+                    lineHeight = max(lineHeight, (box.bottom - box.top).toFloat())
+                    left = min(left, box.left.toFloat())
+                    top = min(top, box.top.toFloat())
+                    right = max(right, box.right.toFloat())
+                    bottom = max(bottom, box.bottom.toFloat())
                 }
+                if (texts.isEmpty()) continue
+                areas.add(
+                    Area(
+                        text = texts.joinToString(" "),
+                        left = left,
+                        top = top,
+                        right = right,
+                        bottom = bottom,
+                        lineHeight = lineHeight.coerceAtLeast(1f),
+                    ),
+                )
             }
-            if (lines.isEmpty()) return@withContext emptyList()
-            lines.sortWith(compareBy({ it.top }, { it.left }))
+            if (areas.isEmpty()) return@withContext emptyList()
+            areas.sortWith(compareBy({ it.top }, { it.left }))
 
-            val paragraphs = ArrayList<MutableList<Line>>()
-            var current = ArrayList<Line>()
-            for (line in lines) {
+            val paragraphs = ArrayList<MutableList<Area>>()
+            var current = ArrayList<Area>()
+            for (area in areas) {
                 val previous = current.lastOrNull()
-                if (previous != null && !sameParagraph(previous, line)) {
+                if (previous != null && !sameParagraph(previous, area)) {
                     paragraphs.add(current)
                     current = ArrayList()
                 }
-                current.add(line)
+                current.add(area)
             }
             if (current.isNotEmpty()) paragraphs.add(current)
 
-            paragraphs.mapNotNull { paragraph ->
+            val blocks = paragraphs.mapNotNull { paragraph ->
                 val left = paragraph.minOf { it.left }
                 val top = paragraph.minOf { it.top }
                 val right = paragraph.maxOf { it.right }
                 val bottom = paragraph.maxOf { it.bottom }
                 if (right - left < 4f || bottom - top < 4f) return@mapNotNull null
                 TranslateBlock(
-                    original = paragraph.joinToString(" ") { it.text },
+                    original = paragraph.joinToString(" ") { it.text }.replace(Regex("\\s+"), " ").trim(),
                     translated = "",
                     left = (left / width).coerceIn(0f, 1f),
                     top = (top / height).coerceIn(0f, 1f),
@@ -82,25 +99,31 @@ class MlKitOcrEngine : OcrEngine {
                     bottom = (bottom / height).coerceIn(0f, 1f),
                 )
             }
+            TranslateStore.record("ocr lines=$lineCount blocks=${blocks.size}")
+            blocks
         }
 
-    /** Two lines belong to the same bubble when they sit right under each other and overlap. */
-    private fun sameParagraph(previous: Line, next: Line): Boolean {
-        val previousHeight = (previous.bottom - previous.top).coerceAtLeast(1f)
-        val nextHeight = (next.bottom - next.top).coerceAtLeast(1f)
+    /**
+     * Two blocks belong to the same bubble when one sits right under the other, they overlap, and
+     * the gap between them is a fraction of a line, not of a whole block: a tall block would
+     * otherwise swallow the bubble below it.
+     */
+    private fun sameParagraph(previous: Area, next: Area): Boolean {
         val gap = next.top - previous.bottom
-        if (gap < -previousHeight * 0.5f) return false
-        if (gap > min(previousHeight, nextHeight) * 0.6f) return false
+        val lineHeight = min(previous.lineHeight, next.lineHeight).coerceAtLeast(1f)
+        if (gap < -lineHeight * 0.5f) return false
+        if (gap > lineHeight * 0.6f) return false
         val overlap = min(previous.right, next.right) - max(previous.left, next.left)
         val narrower = min(previous.right - previous.left, next.right - next.left).coerceAtLeast(1f)
         return overlap / narrower > 0.25f
     }
 
-    private data class Line(
+    private data class Area(
         val text: String,
         val left: Float,
         val top: Float,
         val right: Float,
         val bottom: Float,
+        val lineHeight: Float,
     )
 }

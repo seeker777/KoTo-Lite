@@ -54,8 +54,56 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
             if (!anySucceeded) {
                 throw lastError ?: IllegalStateException("could not read this page")
             }
-            collected.filter { it.original.isNotBlank() }
+            val readable = collected.filter { it.original.isNotBlank() }
+            val grouped = groupBubbles(readable)
+            if (grouped.size != readable.size) {
+                TranslateStore.record("merged ${readable.size}->${grouped.size} bubbles")
+            }
+            grouped
         }
+
+    /**
+     * Joins the halves of a bubble a tile seam cut in two: they sit one right under the other,
+     * overlap horizontally and leave a gap far smaller than a bubble. Blocks that already cover a
+     * whole bubble are left alone, because separate bubbles keep a wider gap than this.
+     */
+    fun groupBubbles(blocks: List<TranslateBlock>): List<TranslateBlock> {
+        if (blocks.size <= 1) return blocks
+        val groups = ArrayList<MutableList<TranslateBlock>>()
+        for (block in blocks.sortedWith(compareBy({ it.top }, { it.left }))) {
+            val last = groups.lastOrNull()
+            val previous = last?.lastOrNull()
+            if (last != null && previous != null && joins(previous, block)) {
+                last.add(block)
+            } else {
+                groups.add(mutableListOf(block))
+            }
+        }
+        return groups.map { group ->
+            if (group.size == 1) {
+                group[0]
+            } else {
+                TranslateBlock(
+                    original = group.joinToString(" ") { it.original }.replace(Regex("\\s+"), " ").trim(),
+                    translated = "",
+                    left = group.minOf { it.left },
+                    top = group.minOf { it.top },
+                    right = group.maxOf { it.right },
+                    bottom = group.maxOf { it.bottom },
+                )
+            }
+        }
+    }
+
+    private fun joins(previous: TranslateBlock, next: TranslateBlock): Boolean {
+        val gap = next.top - previous.bottom
+        val height = minOf(previous.height, next.height).coerceAtLeast(0.0001f)
+        if (gap > height * 0.35f) return false
+        if (gap < -height * 0.5f) return false
+        val overlap = minOf(previous.right, next.right) - maxOf(previous.left, next.left)
+        val narrower = minOf(previous.width, next.width).coerceAtLeast(0.0001f)
+        return overlap / narrower > 0.35f
+    }
 
     /** Fills the bubbles through the keyless translator. */
     suspend fun translateBlocks(

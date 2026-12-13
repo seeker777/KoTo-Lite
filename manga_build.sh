@@ -272,6 +272,11 @@ python3 lite/r31_translation_fix.py
 git add -A
 git commit -q -m "draw a duplicated bubble once"
 
+### r32: one bubble is one box, on either engine
+python3 lite/r32_translation_fix.py
+git add -A
+git commit -q -m "keep a bubble in one box"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re

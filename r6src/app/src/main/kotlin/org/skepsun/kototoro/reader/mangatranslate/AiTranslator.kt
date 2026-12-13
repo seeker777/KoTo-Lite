@@ -57,11 +57,13 @@ class AiTranslator {
 
     private fun buildPrompt(texts: List<String>): String {
         val body = texts.mapIndexed { index, text -> "${index + 1}. $text" }.joinToString("\n")
-        return "You translate a manga page from English into Arabic. Translate every numbered line " +
-            "into natural, readable Modern Standard Arabic that an Egyptian reader is comfortable " +
-            "with. Keep the meaning, the tone and the exclamation marks. Do not add notes, do not " +
-            "explain, do not merge or split lines. Answer with a JSON array of strings only, one " +
-            "string per line, in the same order, exactly ${texts.size} items.\n\n$body"
+        return "You translate a manga page from English into Arabic. Each numbered line is one " +
+            "speech bubble: translate it as a single sentence, using the other lines as context for " +
+            "the scene and the speaker. Write natural, readable Modern Standard Arabic that an " +
+            "Egyptian reader is comfortable with. Keep the meaning, the tone and the exclamation " +
+            "marks. Do not add notes, do not explain, do not merge or split lines. Answer with a " +
+            "JSON array of strings only, one string per line, in the same order, exactly " +
+            "${texts.size} items.\n\n$body"
     }
 
     private fun callGemini(config: AiConfig, prompt: String): String {
