@@ -59,6 +59,14 @@ object TranslateRunner {
     private val chapterStateFlow = MutableStateFlow<ChapterState?>(null)
     val chapterState: StateFlow<ChapterState?> = chapterStateFlow
 
+    /** How many chapter queues are running. One foreground service covers a whole queue. */
+    private val queueDepth = java.util.concurrent.atomic.AtomicInteger(0)
+    private val queueActiveFlow = MutableStateFlow(false)
+    val queueActive: StateFlow<Boolean> = queueActiveFlow
+
+    /** A chapter waiting in a queue, with the pages already loaded for it. */
+    data class ChapterBatch(val chapterId: Long, val pages: List<ContentPage>)
+
     @Volatile
     private var chapterJob: Job? = null
 
@@ -538,7 +546,8 @@ object TranslateRunner {
         // The page list is written before the first page, so a chapter that finished with pages it
         // could not translate still knows its own shape after a restart.
         cache(context).writeManifest(chapterId, pages.map { it.id })
-        TranslateService.start(context)
+        // A queue already owns the service; a single chapter has to start it itself.
+        if (!isQueueActive()) TranslateService.start(context)
         TranslateStore.record("chapter start chapter=$chapterId pages=${pages.size}")
         ChapterTranslationStatus.set(
             chapterId,
@@ -610,9 +619,72 @@ object TranslateRunner {
                     },
                 )
             }
-            if (done == pages.size || failed > 0) {
+            if ((done == pages.size || failed > 0) && !isQueueActive()) {
                 TranslateService.stop(context)
             }
+        }
+    }
+
+    /**
+     * Translates a batch of chapters under one foreground service and one wake lock, on this
+     * object's own scope, so leaving the screen that started it does not cancel the queue and the
+     * app is never left without a foreground service between two chapters.
+     */
+    fun translateChapters(
+        context: Context,
+        pageLoader: PageLoader,
+        mangaId: Long,
+        batch: List<ChapterBatch>,
+    ) {
+        if (batch.isEmpty()) return
+        val app = context.applicationContext
+        this.loader = pageLoader
+        scope.launch {
+            beginQueue(app)
+            try {
+                for (chapter in batch) {
+                    if (ChapterTranslationStatus.isDone(chapter.chapterId)) continue
+                    if (chapter.pages.isEmpty()) continue
+                    try {
+                        translateChapterPages(
+                            app,
+                            pageLoader,
+                            chapter.chapterId,
+                            chapter.pages,
+                            notify = batch.size == 1,
+                            mangaId = mangaId,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        TranslateStore.record(
+                            "queue chapter=${chapter.chapterId} failed: ${e.message ?: e::class.java.simpleName}",
+                        )
+                    }
+                }
+            } finally {
+                endQueue(app)
+            }
+        }
+    }
+
+    /** Whether a queue is running, so the service does not stop between two chapters of it. */
+    fun isQueueActive(): Boolean = queueDepth.get() > 0
+
+    private fun beginQueue(context: Context) {
+        if (queueDepth.incrementAndGet() == 1) {
+            queueActiveFlow.value = true
+            TranslateService.start(context)
+            TranslateStore.record("queue start")
+        }
+    }
+
+    private fun endQueue(context: Context) {
+        if (queueDepth.decrementAndGet() <= 0) {
+            queueDepth.set(0)
+            queueActiveFlow.value = false
+            TranslateStore.record("queue end")
+            TranslateService.stop(context)
         }
     }
 

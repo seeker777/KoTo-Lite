@@ -277,6 +277,11 @@ python3 lite/r32_translation_fix.py
 git add -A
 git commit -q -m "keep a bubble in one box"
 
+### r33: one foreground service and one wake lock for a whole queue of chapters
+python3 lite/r33_translation_fix.py
+git add -A
+git commit -q -m "keep the chapter queue in the foreground"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
