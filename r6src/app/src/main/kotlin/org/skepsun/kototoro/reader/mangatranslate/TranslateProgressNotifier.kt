@@ -18,13 +18,22 @@ object TranslateProgressNotifier {
     private const val CHANNEL_ID = "translation"
     const val NOTIFICATION_ID = 0x5452414E
 
-    /** The foreground notification of the translation service. */
-    fun build(context: Context, done: Int, total: Int): android.app.Notification {
+    /**
+     * The foreground notification of the translation service. A chapter in a queue says which one
+     * it is, so a batch reads as one job; the page progress inside the chapter stays visible.
+     */
+    fun build(
+        context: Context,
+        done: Int,
+        total: Int,
+        chapterIndex: Int = 0,
+        chapterCount: Int = 0,
+    ): android.app.Notification {
         ensureChannel(context)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_translate)
             .setContentTitle(context.getString(R.string.translate_chapter))
-            .setContentText(if (total > 0) "$done / $total" else "…")
+            .setContentText(statusText(done, total, chapterIndex, chapterCount))
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openApp(context))
@@ -36,12 +45,25 @@ object TranslateProgressNotifier {
         return builder.build()
     }
 
-    fun progress(context: Context, done: Int, total: Int) {
+    private fun statusText(done: Int, total: Int, chapterIndex: Int, chapterCount: Int): String {
+        val pages = if (total > 0) "$done / $total" else "…"
+        if (chapterCount <= 1 || chapterIndex <= 0) return pages
+        return "الفصل $chapterIndex من $chapterCount · $pages"
+    }
+
+    fun progress(
+        context: Context,
+        done: Int,
+        total: Int,
+        chapterIndex: Int = 0,
+        chapterCount: Int = 0,
+    ) {
         if (total <= 0) return
         ensureChannel(context)
         if (!context.checkNotificationPermission(CHANNEL_ID)) return
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, build(context, done, total))
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID, build(context, done, total, chapterIndex, chapterCount))
         }
     }
 

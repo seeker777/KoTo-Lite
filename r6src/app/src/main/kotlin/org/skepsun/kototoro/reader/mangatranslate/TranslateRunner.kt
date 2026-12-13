@@ -75,6 +75,9 @@ object TranslateRunner {
         val done: Int,
         val failed: Int,
         val running: Boolean,
+        /** 1-based position of this chapter in the queue, and the queue size. Zero when alone. */
+        val chapterIndex: Int = 0,
+        val chapterCount: Int = 0,
     )
 
     @Volatile
@@ -513,6 +516,8 @@ object TranslateRunner {
         pages: List<ContentPage>,
         notify: Boolean = true,
         mangaId: Long = TranslateSettings.currentMangaId(context),
+        chapterIndex: Int = 0,
+        chapterCount: Int = 0,
     ) {
         if (pages.isEmpty()) return
         if (!TranslateSettings.isEnabledGlobally(context) || TranslateSettings.isMangaExcluded(context, mangaId)) return
@@ -553,8 +558,8 @@ object TranslateRunner {
             chapterId,
             ChapterTranslationStatus.Status(ChapterTranslationStatus.State.RUNNING, 0, pages.size),
         )
-        chapterStateFlow.value = ChapterState(pages.size, 0, 0, true)
-        TranslateProgressNotifier.progress(context, 0, pages.size)
+        chapterStateFlow.value = ChapterState(pages.size, 0, 0, true, chapterIndex, chapterCount)
+        TranslateProgressNotifier.progress(context, 0, pages.size, chapterIndex, chapterCount)
         var done = 0
         var failed = 0
         try {
@@ -571,8 +576,8 @@ object TranslateRunner {
                     chapterId,
                     ChapterTranslationStatus.Status(ChapterTranslationStatus.State.RUNNING, done, pages.size),
                 )
-                chapterStateFlow.value = ChapterState(pages.size, done, failed, true)
-                TranslateProgressNotifier.progress(context, done, pages.size)
+                chapterStateFlow.value = ChapterState(pages.size, done, failed, true, chapterIndex, chapterCount)
+                TranslateProgressNotifier.progress(context, done, pages.size, chapterIndex, chapterCount)
             }
         } catch (e: CancellationException) {
             throw e
@@ -601,7 +606,7 @@ object TranslateRunner {
             // Finished, even with pages that failed: only a run that never reached this point is
             // still pending, so a partial chapter is never picked up again on its own.
             TranslateSettings.removePendingChapter(context, chapterId)
-            chapterStateFlow.value = ChapterState(pages.size, done, failed, false)
+            chapterStateFlow.value = ChapterState(pages.size, done, failed, false, chapterIndex, chapterCount)
             if (done > 0) {
                 TranslateProgressNotifier.finished(context, done, pages.size)
             } else {
@@ -642,7 +647,7 @@ object TranslateRunner {
         scope.launch {
             beginQueue(app)
             try {
-                for (chapter in batch) {
+                for ((index, chapter) in batch.withIndex()) {
                     if (ChapterTranslationStatus.isDone(chapter.chapterId)) continue
                     if (chapter.pages.isEmpty()) continue
                     try {
@@ -653,6 +658,8 @@ object TranslateRunner {
                             chapter.pages,
                             notify = batch.size == 1,
                             mangaId = mangaId,
+                            chapterIndex = index + 1,
+                            chapterCount = batch.size,
                         )
                     } catch (e: CancellationException) {
                         throw e

@@ -37,7 +37,7 @@ class TranslateService : Service() {
             watch = scope.launch {
                 TranslateRunner.chapterState.collect { state ->
                     if (state != null && state.running) {
-                        startInForeground(state.done, state.total)
+                        startInForeground(state.done, state.total, state.chapterIndex, state.chapterCount)
                         refreshWakeLock()
                     } else if (!TranslateRunner.isQueueActive()) {
                         // Between two chapters of a queue the service stays up: dropping it there
@@ -62,8 +62,8 @@ class TranslateService : Service() {
         return START_STICKY
     }
 
-    private fun startInForeground(done: Int, total: Int) {
-        val notification = TranslateProgressNotifier.build(this, done, total)
+    private fun startInForeground(done: Int, total: Int, chapterIndex: Int = 0, chapterCount: Int = 0) {
+        val notification = TranslateProgressNotifier.build(this, done, total, chapterIndex, chapterCount)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(

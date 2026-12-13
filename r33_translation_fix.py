@@ -128,6 +128,9 @@ need(RUNNER, '&& !isQueueActive()')
 need(SERVICE, 'const val WAKE_LOCK_MS')
 need(SERVICE, 'foreground start refused')
 need(SERVICE, 'TranslateRunner.isQueueActive()')
+need(SERVICE, 'state.chapterIndex, state.chapterCount')
+need(PKG + '/TranslateProgressNotifier.kt', 'الفصل $chapterIndex من $chapterCount')
+need(RUNNER, 'chapterIndex = index + 1')
 
 # 2. the chapter list hands the whole selection to the queue in one go
 rep(DETAILS, OLD_QUEUE, NEW_QUEUE)
