@@ -61,6 +61,9 @@ def need(path, needle):
 rm(APP + '/reader/novel/compose/NovelBookStructure.kt')
 rm(APP + '/reader/novel/compose/NovelBookStructureProjection.kt')
 rm(CORE_LIB + '/LibraryTrackingDriveSync.kt')
+# The video player layout arrived with 2.6.6 and points at the player's own attributes, which
+# went with the player. Nothing left in this build inflates it.
+rm('app/src/main/res/layout/video_player_view_texture.xml')
 
 # --- 2. Google Drive sync: no tracking bindings in a backup that has no Drive sync --------
 rep(BACKUP, 'import org.skepsun.kototoro.core.library.applyBackupTrackingBindings\n', '')
