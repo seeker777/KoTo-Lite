@@ -245,6 +245,11 @@ python3 lite/r28_translation_fix.py
 git add -A
 git commit -q -m "skip pages that are already Arabic and let a title be excluded"
 
+### r29: he picks where the translation files are kept
+python3 lite/r29_translation_fix.py
+git add -A
+git commit -q -m "let him pick where the translation files are kept"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re

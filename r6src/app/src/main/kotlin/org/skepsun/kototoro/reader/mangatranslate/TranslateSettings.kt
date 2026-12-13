@@ -48,6 +48,7 @@ object TranslateSettings {
     private const val KEY_EXCLUDED_MANGA = "translate_excluded_manga"
     private const val KEY_FONT = "translate_font"
     private const val KEY_SIZE = "translate_size"
+    private const val KEY_STORAGE = "translate_storage_path"
 
     fun init(context: Context): SharedPreferences {
         prefs?.let { return it }
@@ -331,4 +332,38 @@ object TranslateSettings {
     fun setOverlayBackground(context: Context, value: Boolean) {
         init(context).edit().putBoolean(KEY_OVERLAY, value).apply()
     }
+
+    /** The app's own folder, used until he picks somewhere else. */
+    fun defaultStorageRoot(context: Context): java.io.File =
+        java.io.File(context.applicationContext.filesDir, "manga-translate")
+
+    /** Where translated pages are kept: his chosen folder, or the app's own one. */
+    fun storageRoot(context: Context): java.io.File {
+        val stored = init(context).getString(KEY_STORAGE, null)
+        return if (stored.isNullOrBlank()) defaultStorageRoot(context) else java.io.File(stored)
+    }
+
+    fun isDefaultStorage(context: Context): Boolean =
+        storageRoot(context).absolutePath == defaultStorageRoot(context).absolutePath
+
+    fun setStorageRoot(context: Context, dir: java.io.File?) {
+        if (dir == null || dir.absolutePath == defaultStorageRoot(context).absolutePath) {
+            init(context).edit().remove(KEY_STORAGE).apply()
+        } else {
+            init(context).edit().putString(KEY_STORAGE, dir.absolutePath).apply()
+        }
+    }
+
+    /**
+     * Writes and removes a probe file, so a folder that only looks writable is refused before the
+     * app starts saving translations into it.
+     */
+    fun isUsableStorageRoot(dir: java.io.File): Boolean = runCatching {
+        if (!dir.isDirectory && !dir.mkdirs()) return false
+        val probe = java.io.File(dir, ".kotolite-write-test")
+        probe.writeText("ok")
+        val ok = probe.readText() == "ok"
+        probe.delete()
+        ok
+    }.getOrDefault(false)
 }

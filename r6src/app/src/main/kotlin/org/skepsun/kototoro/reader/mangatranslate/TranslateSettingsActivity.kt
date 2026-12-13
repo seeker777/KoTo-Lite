@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.skepsun.kototoro.core.util.ext.resolveFile
 
 /** Settings for the English to Arabic page translator. */
 class TranslateSettingsActivity : ComponentActivity() {
@@ -515,6 +516,141 @@ private fun TranslateSettingsScreen(activity: ComponentActivity) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+        Text("مكان ملفات الترجمة", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "الصفحات المترجمة بتتحفظ هنا، زي مكان تنزيل الفصول: تقدر تختار مجلد من الموبايل.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            "Where translated pages are kept. Pick a folder on the phone, the same way the chapter " +
+                "download folder is picked.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+        var storagePath by remember { mutableStateOf(TranslateSettings.storageRoot(activity).absolutePath) }
+        var storageIsDefault by remember { mutableStateOf(TranslateSettings.isDefaultStorage(activity)) }
+        var storageBusy by remember { mutableStateOf(false) }
+        var storageStatus by remember { mutableStateOf("") }
+        var storageNeedsPermission by remember { mutableStateOf(false) }
+        Text(
+            if (storageIsDefault) "ذاكرة التطبيق" else storagePath,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val refreshSizes: suspend () -> Unit = {
+            cacheSize = withContext(Dispatchers.IO) { cache.sizeBytes() }
+            pinnedSize = withContext(Dispatchers.IO) { cache.pinnedBytes() }
+        }
+        val pickStorageFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+        ) { uri ->
+            if (uri != null && !storageBusy) {
+                storageBusy = true
+                storageStatus = "جاري نقل ملفات الترجمة..."
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            runCatching {
+                                activity.contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                )
+                            }
+                            val dir = uri.resolveFile(activity) ?: error("not a folder on this phone")
+                            require(TranslateSettings.isUsableStorageRoot(dir)) { "folder is not writable" }
+                            val moved = cache.relocateTo(dir)
+                            TranslateSettings.setStorageRoot(activity, dir)
+                            moved
+                        }
+                    }
+                    storageBusy = false
+                    result.onSuccess { moved ->
+                        storagePath = TranslateSettings.storageRoot(activity).absolutePath
+                        storageIsDefault = TranslateSettings.isDefaultStorage(activity)
+                        storageStatus = if (moved > 0) {
+                            "تم نقل $moved ملف للمكان الجديد. افتح الفصل تاني عشان يترسم من هناك."
+                        } else {
+                            "تم اختيار المكان."
+                        }
+                        storageNeedsPermission = false
+                        refreshSizes()
+                    }.onFailure { error ->
+                        storageStatus = "المكان ده مش قابل للكتابة. اختَر مجلد تاني، أو امنح التطبيق صلاحية كل الملفات."
+                        storageNeedsPermission = true
+                        TranslateStore.record("storage change failed: ${error.message}")
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = { if (!storageBusy) pickStorageFolder.launch(null) },
+                enabled = !storageBusy,
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                Text("تغيير المكان")
+            }
+            if (!storageIsDefault) {
+                Button(
+                    onClick = {
+                        if (!storageBusy) {
+                            storageBusy = true
+                            storageStatus = "جاري نقل ملفات الترجمة..."
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val target = TranslateSettings.defaultStorageRoot(activity)
+                                        val moved = cache.relocateTo(target)
+                                        TranslateSettings.setStorageRoot(activity, null)
+                                        moved
+                                    }
+                                }
+                                storageBusy = false
+                                result.onSuccess { moved ->
+                                    storagePath = TranslateSettings.storageRoot(activity).absolutePath
+                                    storageIsDefault = true
+                                    storageStatus = if (moved > 0) {
+                                        "تم نقل $moved ملف لذاكرة التطبيق. افتح الفصل تاني عشان يترسم من هناك."
+                                    } else {
+                                        ""
+                                    }
+                                    refreshSizes()
+                                }.onFailure {
+                                    storageStatus = "تعذّر النقل. الملفات لسه في مكانها."
+                                }
+                            }
+                        }
+                    },
+                    enabled = !storageBusy,
+                    modifier = Modifier.padding(top = 8.dp, start = 12.dp),
+                ) {
+                    Text("رجوع لذاكرة التطبيق")
+                }
+            }
+        }
+        if (storageStatus.isNotEmpty()) {
+            Text(
+                storageStatus,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (storageNeedsPermission) {
+            androidx.compose.material3.TextButton(onClick = {
+                runCatching {
+                    activity.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            android.net.Uri.parse("package:" + activity.packageName),
+                        ),
+                    )
+                }
+            }) {
+                Text("صلاحية كل الملفات")
             }
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))

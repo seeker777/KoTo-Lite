@@ -17,10 +17,14 @@ import java.security.MessageDigest
 class TranslateCache(context: Context) {
 
     private val appContext = context.applicationContext
-    private val root = File(appContext.filesDir, "manga-translate")
+
+    /** The folder he chose for translation files, or the app's own folder until he picks one. */
+    private val root: File
+        get() = TranslateSettings.storageRoot(appContext)
 
     /** Translations of downloaded chapters live here and are never evicted. */
-    private val pinnedRoot = File(root, "pinned")
+    private val pinnedRoot: File
+        get() = File(root, "pinned")
 
 
 
@@ -190,6 +194,41 @@ class TranslateCache(context: Context) {
     }.getOrDefault(0)
 
     fun sizeBytes(): Long = sizeOf(root)
+
+    /**
+     * Moves what is already stored to another folder, so a new location starts with the chapters
+     * he already translated. Chapter markers and page lists travel with the pictures; a file that
+     * already exists in the target is kept and the source copy dropped.
+     */
+    fun relocateTo(target: File): Int {
+        val from = root
+        if (from.absolutePath == target.absolutePath) return 0
+        var moved = 0
+        fun copyDir(source: File, destination: File) {
+            destination.mkdirs()
+            for (file in source.listFiles().orEmpty()) {
+                val out = File(destination, file.name)
+                if (file.isDirectory) {
+                    copyDir(file, out)
+                    if (file.listFiles().isNullOrEmpty()) file.delete()
+                    continue
+                }
+                if (out.isFile) {
+                    file.delete()
+                    continue
+                }
+                val done = file.renameTo(out) ||
+                    runCatching { file.copyTo(out, overwrite = false); true }.getOrDefault(false)
+                if (done) {
+                    moved++
+                    file.delete()
+                }
+            }
+        }
+        copyDir(from, target)
+        runCatching { File(target, ".version").writeText(VERSION.toString()) }
+        return moved
+    }
 
     fun pinnedBytes(): Long = sizeOf(pinnedRoot)
 
