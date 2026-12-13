@@ -144,17 +144,9 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
         texts: List<String>,
         source: String,
         target: String,
-    ): Map<String, String> = coroutineScope {
-        texts.map { text ->
-            async(Dispatchers.IO) {
-                val translated = runCatching {
-                    translateSemaphore.withPermit {
-                        GoogleTranslateClient.translate(client, text, source, target)
-                    }
-                }.getOrNull()
-                text to translated.orEmpty()
-            }
-        }.awaitAll().toMap()
+    ): Map<String, String> = translateSemaphore.withPermit {
+        // One request for the page's bubbles, not one per bubble.
+        GoogleTranslateClient.translateBatch(client, texts, source, target)
     }
 
     private fun planTiles(width: Int, height: Int): List<Tile> {

@@ -72,7 +72,12 @@ object ChapterTranslationStatus {
                     val pages = cache.manifest(chapterId) ?: return@launch
                     if (pages.isEmpty()) return@launch
                     val keys = pages.map { cache.findKey(it) }
-                    val found = keys.count { it != null }
+                    // A page that was read and had no text is settled: it counts as far as the
+                    // chapter is concerned, otherwise a chapter with a picture-only page could
+                    // never look translated.
+                    val found = pages.count { pageId ->
+                        cache.findKey(pageId) != null || cache.hasNoText(pageId)
+                    }
                     if (found == 0) return@launch
                     if (found < pages.size) {
                         // Half a chapter is worth knowing about: the row shows how far it got, and

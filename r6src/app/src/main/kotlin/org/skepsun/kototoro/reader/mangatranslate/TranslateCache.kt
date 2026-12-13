@@ -152,6 +152,7 @@ class TranslateCache(context: Context) {
                 if (File(pinnedRoot, "$key.jpg").isFile || File(root, "$key.jpg").isFile) removed++
                 delete(key)
             }
+            File(root, noTextName(pageId)).delete()
         }
         File(pinnedRoot, "pages-$chapterId.txt").delete()
         File(pinnedRoot, "chapter-$chapterId.done").delete()
@@ -188,6 +189,18 @@ class TranslateCache(context: Context) {
     }
 
     fun isChapterDone(chapterId: Long): Boolean = File(pinnedRoot, "chapter-$chapterId.done").isFile
+
+    /**
+     * A page that was read and had no usable text. Remembered so the page is not downloaded and
+     * read again on every batch, and so a chapter made of such pages can still count as done.
+     */
+    fun markNoText(pageId: Long) {
+        runCatching { File(root, noTextName(pageId)).writeText("1") }
+    }
+
+    fun hasNoText(pageId: Long): Boolean = File(root, noTextName(pageId)).isFile
+
+    private fun noTextName(pageId: Long): String = ".notext-$pageId"
 
     fun chapterPageCount(chapterId: Long): Int = runCatching {
         File(pinnedRoot, "chapter-$chapterId.done").readText().trim().toInt()

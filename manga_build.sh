@@ -294,6 +294,12 @@ python3 lite/r35_translation_fix.py
 git add -A
 git commit -q -m "a faster chapter queue"
 
+### r36: one translate request per page with the ladder decided per page, answers remembered by
+### text across the queue, and a page with no usable text settled so a chapter can reach done
+python3 lite/r36_translation_fix.py
+git add -A
+git commit -q -m "fewer requests per page"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re

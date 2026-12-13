@@ -321,9 +321,11 @@ object TranslateRunner {
                     TranslateStore.record("deduped ${rawBlocks.size}->${blocks.size} page=${page.id}")
                 }
                 if (blocks.sumOf { block -> block.original.count { it.isLetter() } } < MIN_OCR_LETTERS) {
-                    // No usable text: draw the original and do not contact either translator.
+                    // No usable text: draw the original, do not contact either translator, and
+                    // remember it so this page is settled rather than pending for ever.
                     state.value = TranslateState.Skipped
-                    TranslateStore.record("no text recognised, skipped page=${page.id}")
+                    store.markNoText(page.id)
+                    TranslateStore.record("no text recognised, settled page=${page.id}")
                     return@withPermit
                 }
 
@@ -488,6 +490,11 @@ object TranslateRunner {
     ): PageOutcome {
         val store = cache(context)
         val overlay = TranslateSettings.isOverlayBackground(context)
+        if (store.hasNoText(page.id)) {
+            // Read once, no usable text: settled, so it is not downloaded and read again.
+            preloaded?.let { if (!it.isRecycled) it.recycle() }
+            return PageOutcome.DONE
+        }
         val cachedKey = store.key(page.id, overlay, FAST_TAG)
         val cached = store.read(cachedKey)
         if (cached != null && store.isRenderCurrent(cachedKey)) {
@@ -589,6 +596,7 @@ object TranslateRunner {
         val overlayFlag = TranslateSettings.isOverlayBackground(context)
         val missing = pages.filter { page ->
             val key = chapterStore.key(page.id, overlayFlag, FAST_TAG)
+            if (chapterStore.hasNoText(page.id)) return@filter false
             chapterStore.read(key) == null || !chapterStore.isRenderCurrent(key)
         }
         if (missing.isEmpty()) {
