@@ -204,6 +204,31 @@ rep(HEADER,
 text = read(HEADER).rstrip('\n')
 write(HEADER, text + '\n\nprivate data class HeaderVideoMetadata(val year: Int?, val durationMinutes: Int?)\n')
 
+# --- 4c. the merge left a duplicated body in the local index and kept two video call sites ---
+LOCAL_INDEX = APP + '/local/data/index/LocalMangaIndex.kt'
+rep(LOCAL_INDEX,
+'        return runCatchingCancellable {\n            val uri = path.toUri()\n            if (uri.scheme == null) {\n                val dir = File(path)\n                val novel = localNovelRepositoryProvider.get().getLocalNovel(dir, withDetails)\n                if (novel != null) return@runCatchingCancellable novel\n                LocalContentParser(dir).getContent(withDetails)\n            } else {\n                // A downloaded folder keeps the remote url in its manga, so the indexed path is the location.\n                (localContentRepositoryProvider.get().getLinkedVideoDirectoryContent(uri, withDetails)\n                    ?: LocalContentParser(uri).getContent(withDetails)).copy(storageUri = uri)\n            }\n        }.onFailure {\n            it.printStackTraceDebug()\n        }.getOrNull()?.let { content ->\n            if (content.manga.id == mangaId) content else content.copy(manga = content.manga.copy(id = mangaId))\n        }\n        if (path == null) {\n            return null\n        }\n    return runCatchingCancellable {\n        val uri = path.toUri()\n        if (uri.scheme == null) {\n            val dir = File(path)\n            LocalContentParser(dir).getContent(withDetails)\n        } else {\n            // A downloaded folder keeps the remote url in its manga, so the indexed path is the location.\n            LocalContentParser(uri).getContent(withDetails).copy(storageUri = uri)\n        }\n    }.onFailure {\n        it.printStackTraceDebug()\n    }.getOrNull()\n}\n',
+'        return runCatchingCancellable {\n            val uri = path.toUri()\n            if (uri.scheme == null) {\n                val dir = File(path)\n                LocalContentParser(dir).getContent(withDetails)\n            } else {\n                // A downloaded folder keeps the remote url in its manga, so the indexed path is the location.\n                LocalContentParser(uri).getContent(withDetails).copy(storageUri = uri)\n            }\n        }.onFailure {\n            it.printStackTraceDebug()\n        }.getOrNull()\n}\n')
+
+rep(APP + '/details/domain/LocalChapterStatsResolver.kt',
+    '''        val isVideo = chapter.isVideo()
+        val statsUrl = if (isVideo) videoStatsUri ?: chapter.url else chapter.url
+''',
+    '''        val statsUrl = chapter.url
+''')
+
+rep(APP + '/main/ui/MainActivity.kt',
+    '''        if (localVideoUrl != null) {
+            // History cards don't carry episode lists. Open the indexed file directly,
+            // without requiring a remote details request before starting the player.
+            router.openVideo(localVideoUrl, manga = content, state = state)
+        } else {
+            router.openReader(manga = content, state = state, contentTypeOverride = contentType)
+        }
+''',
+    '''        router.openReader(manga = content, state = state, contentTypeOverride = contentType)
+''')
+
 # --- 5. the base really is 2.6.7 and the app he has is still in place ---------------------
 need(DB, 'DATABASE_VERSION = 93')
 need(SETTINGS, 'translate_storage_path')
