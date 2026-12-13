@@ -4,11 +4,23 @@ git config user.email build@local
 git config user.name build
 
 ### Move the checked-out upstream tree to the base tag this build targets
-git fetch -q origin tag v2.6.5
-git checkout -q v2.6.5
+git fetch -q origin tag v2.6.7
+git checkout -q v2.6.7
 
 ### Remember the upstream commit so restore_upstream.py can take files from it
 git rev-parse HEAD > /tmp/upstream_sha
+
+### Our versionCode chain was written against the 2.6.5 base value. Normalise it here so every
+### r-script keeps its own anchor and the published versionCode keeps climbing.
+python3 - <<'PYVER'
+import re
+path = 'app/build.gradle'
+text = open(path, encoding='utf-8').read()
+patched = re.sub(r'versionCode = \d+', 'versionCode = 1287', text, count=1)
+assert patched != text, 'versionCode line not found'
+open(path, 'w', encoding='utf-8').write(patched)
+print('versionCode normalised to 1287 for the r-chain')
+PYVER
 
 ### Patch (same patch as lite2nt)
 grep -oP "echo '\K[A-Za-z0-9+/=]+(?=')" lite/.github/workflows/lite2nt.yml | tr -d '\n' | base64 -d | gunzip > /tmp/patch.py
@@ -249,6 +261,11 @@ git commit -q -m "skip pages that are already Arabic and let a title be excluded
 python3 lite/r29_translation_fix.py
 git add -A
 git commit -q -m "let him pick where the translation files are kept"
+
+### r30: the same app on the upstream 2.6.7 base
+python3 lite/r30_upstream_267.py
+git add -A
+git commit -q -m "rebuild on upstream 2.6.7"
 
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
