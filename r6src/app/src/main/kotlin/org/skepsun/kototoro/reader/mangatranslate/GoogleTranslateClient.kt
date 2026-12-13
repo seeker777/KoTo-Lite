@@ -63,7 +63,7 @@ internal object GoogleTranslateClient {
             val hit = cached(source, target, text)
             if (hit != null) result[text] = hit else missing.add(text)
         }
-        var pending = missing
+        var pending: List<String> = missing
         if (pending.isNotEmpty() && System.currentTimeMillis() >= gtxBlockedUntil) {
             val fromGtx = withContext(Dispatchers.IO) {
                 runCatching { gtxBatches(client, pending, source, target) }
