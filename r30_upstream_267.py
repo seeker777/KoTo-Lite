@@ -160,6 +160,37 @@ rep(SOURCE_UI,
     }
 ''', '')
 
+# --- 4b. 2.6.7 moved two pager helpers into AdvancedPagerFrame.kt; the merge kept the old copy --
+PAGER_ANIMATION = 'core-ui/src/commonMain/kotlin/org/skepsun/kototoro/reader/ui/compose/ComposeReaderPageAnimation.kt'
+rep(PAGER_ANIMATION,
+    '''
+fun resolveAdvancedNavigationProgress(
+    anchorPage: Int,
+    currentPage: Int,
+    currentPageOffsetFraction: Float,
+): Float = ((currentPage - anchorPage) + currentPageOffsetFraction).coerceIn(-1f, 1f)
+
+fun resolveAdvancedAnimationAnchor(
+    anchorPage: Int,
+    currentPage: Int,
+    currentPageOffsetFraction: Float,
+    isScrollInProgress: Boolean,
+): Int {
+    if (currentPage == anchorPage) return anchorPage
+    if (abs(currentPageOffsetFraction) < COVER_PAGE_EPSILON) return currentPage
+    if (!isScrollInProgress) return anchorPage
+
+    val unboundedProgress = (currentPage - anchorPage) + currentPageOffsetFraction
+    return if (abs(unboundedProgress) > 1f + COVER_PAGE_EPSILON) {
+        // A new navigation started before the previous Pager animation became
+        // idle. Commit the completed adjacent page as the next animation anchor.
+        currentPage
+    } else {
+        anchorPage
+    }
+}
+''', '')
+
 rep(HEADER, 'import org.skepsun.kototoro.cloudstream.model.CloudstreamSource\n', '')
 rep(HEADER, 'import org.skepsun.kototoro.cloudstream.runtime.CloudstreamMetadataCodec\n', '')
 rep(HEADER,
