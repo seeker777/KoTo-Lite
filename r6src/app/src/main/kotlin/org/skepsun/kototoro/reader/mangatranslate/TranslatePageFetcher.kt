@@ -10,6 +10,7 @@ import org.skepsun.kototoro.core.network.ContentHttpClient
 import org.skepsun.kototoro.core.network.imageproxy.ImageProxyInterceptor
 import org.skepsun.kototoro.core.parser.ContentRepository
 import org.skepsun.kototoro.core.util.ext.ensureSuccess
+import org.skepsun.kototoro.core.util.ext.toMimeTypeOrNull
 import org.skepsun.kototoro.download.ui.worker.DownloadSlowdownDispatcher
 import org.skepsun.kototoro.local.data.LocalStorageCache
 import org.skepsun.kototoro.local.data.PageCache
@@ -86,7 +87,8 @@ class TranslatePageFetcher @Inject constructor(
             val body = answer.body ?: return null
             val bytes = body.bytes()
             if (bytes.isEmpty()) return null
-            runCatching { pageCache.set(cacheKey, bytes.inputStream().source(), body.contentType()) }
+            val mimeType = body.contentType()?.toString()?.toMimeTypeOrNull()
+            runCatching { pageCache.set(cacheKey, bytes.inputStream().source(), mimeType) }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }
     }
