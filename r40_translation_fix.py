@@ -426,7 +426,7 @@ rep(
         readFrom(pinnedRoot, key) ?: readFrom(root, key)
 """,
     """    fun read(key: String): Pair<List<TranslateBlock>, Uri>? =
-        readFrom(pinnedRoot, key) ?: readFrom(root, key) ?: readFromArchive(key)
+        readFromArchive(key) ?: readFrom(pinnedRoot, key) ?: readFrom(root, key)
 
     /** A page whose chapter was finished: extract it from the chapter's archive. */
     private fun readFromArchive(key: String): Pair<List<TranslateBlock>, Uri>? {
@@ -599,11 +599,9 @@ rep(
         if (staged == 0) return false
         val written = archive.finalizeChapter(mangaTitle, chapterId, chapterNo, chapterName) != null
         if (!written) return false
-        for (pageId in pages) {
-            for (overlay in booleanArrayOf(false, true)) delete(key(pageId, overlay, FAST_ENGINE))
-        }
-        File(pinnedRoot, "pages-$chapterId.txt").delete()
-        File(pinnedRoot, "chapter-$chapterId.done").delete()
+        // The loose copies, the page list and the marker stay: this build writes the archive and
+        // reads it back, and only a later, visible step deletes anything. A chapter he translated
+        // himself is never at the mercy of a pack that goes wrong.
         forgetNames()
         return true
     }
@@ -661,7 +659,7 @@ rep(
                 }.onSuccess { packed ->
                     if (packed) {
                         org.skepsun.kototoro.reader.mangatranslate.TranslateStore.record(
-                            "packed chapter=$chapterId",
+                            "packed chapter=$chapterId originals kept",
                         )
                     }
                 }
