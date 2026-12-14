@@ -18,6 +18,7 @@ FACE = PKG + '/OcrEngine.kt'
 CACHE = PKG + '/TranslateCache.kt'
 STATUS = PKG + '/ChapterTranslationStatus.kt'
 DETAILS = 'app/src/main/kotlin/org/skepsun/kototoro/details/ui/DetailsViewModel.kt'
+DIALOGS = 'app/src/main/kotlin/org/skepsun/kototoro/details/ui/compose/DetailsMenuDialogs.kt'
 GRADLE = 'app/build.gradle'
 
 
@@ -78,6 +79,15 @@ REBUILD_HEAD_NEW = '''        viewModelScope.launch {
                 if (!marks.hasManifest(chapterId)) continue
 '''
 rep(DETAILS, REBUILD_HEAD, REBUILD_HEAD_NEW)
+
+# 5. a details load in flight shows as loading on the dock button, whatever the reading history says
+rep(
+    DIALOGS,
+    '    val isChaptersLoading = isLoading && (historyInfo.totalChapters <= 0 || historyInfo.isChapterMissing)\n',
+    '    // A load in flight always reads as loading. A stored chapter count used to hide it, so a\n'
+    '    // slow details screen looked frozen with "-" where the chapter count goes.\n'
+    '    val isChaptersLoading = isLoading\n',
+)
 
 text = read(GRADLE)
 match = re.search(r'versionCode = (\d+)', text)
