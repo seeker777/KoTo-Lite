@@ -318,6 +318,11 @@ python3 lite/r39_translation_fix.py
 git add -A
 git commit -q -m "a first load says it is loading"
 
+### r40: one CBZ per translated chapter, packed after a chapter finishes, old store repacked
+python3 lite/r40_translation_fix.py
+git add -A
+git commit -q -m "one archive per translated chapter"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
