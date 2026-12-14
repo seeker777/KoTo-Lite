@@ -6,9 +6,10 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -32,7 +33,7 @@ class MlKitOcrEngine : OcrEngine {
      * same chapter) would queue behind a single client. Two clients behind one gate keep the CPU
      * busy without letting the queue run away with the phone.
      */
-    private val permits = Semaphore(OCR_CONCURRENCY)
+    private val gate = PriorityGate(OCR_CONCURRENCY)
     private val clients = ArrayDeque<TextRecognizer>()
     private val clientsLock = Any()
 
@@ -50,8 +51,18 @@ class MlKitOcrEngine : OcrEngine {
         runCatching { recognizer.close() }
     }
 
-    override suspend fun read(bitmap: Bitmap, language: String): List<TranslateBlock> =
-        permits.withPermit { readWith(obtain(), bitmap) }
+    override suspend fun read(
+        bitmap: Bitmap,
+        language: String,
+        priority: Boolean,
+    ): List<TranslateBlock> {
+        gate.acquire(priority)
+        try {
+            return readWith(obtain(), bitmap)
+        } finally {
+            gate.release()
+        }
+    }
 
     private suspend fun readWith(recognizer: TextRecognizer, bitmap: Bitmap): List<TranslateBlock> =
         withContext(Dispatchers.IO) {
@@ -138,6 +149,47 @@ class MlKitOcrEngine : OcrEngine {
             TranslateStore.record("ocr lines=$lineCount blocks=${blocks.size}")
             blocks
         }
+
+    /**
+     * A small gate with one rule: a page the user is looking at goes in front of the pages being
+     * prefetched, so reading is never held up by work done in advance.
+     */
+    private class PriorityGate(permits: Int) {
+
+        private val mutex = Mutex()
+        private var free = permits
+        private val waiting = ArrayDeque<Pair<Boolean, CompletableDeferred<Unit>>>()
+
+        suspend fun acquire(priority: Boolean) {
+            val waiter = CompletableDeferred<Unit>()
+            val immediate = mutex.withLock {
+                if (free > 0 && waiting.isEmpty()) {
+                    free--
+                    true
+                } else {
+                    if (priority) {
+                        val index = waiting.indexOfFirst { !it.first }
+                        if (index < 0) {
+                            waiting.addLast(true to waiter)
+                        } else {
+                            waiting.add(index, true to waiter)
+                        }
+                    } else {
+                        waiting.addLast(false to waiter)
+                    }
+                    false
+                }
+            }
+            if (!immediate) waiter.await()
+        }
+
+        suspend fun release() {
+            mutex.withLock {
+                val next = waiting.removeFirstOrNull()
+                if (next == null) free++ else next.second.complete(Unit)
+            }
+        }
+    }
 
     private companion object {
         const val OCR_CONCURRENCY = 2

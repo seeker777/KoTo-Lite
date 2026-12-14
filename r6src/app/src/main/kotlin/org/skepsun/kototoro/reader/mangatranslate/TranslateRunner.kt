@@ -45,7 +45,11 @@ object TranslateRunner {
     private val engine = PageTranslationEngine(MlKitOcrEngine())
     private val ai = AiTranslator()
     private val jobs = ConcurrentHashMap<Long, Job>()
-    private val semaphore = Semaphore(PAGE_CONCURRENCY)
+    /** Reader pages: two at a time, the way the reader has always worked. */
+    private val readerPages = Semaphore(READER_CONCURRENCY)
+
+    /** A chapter run gets its own slots, so a queue can never make a reader page wait. */
+    private val queuePages = Semaphore(QUEUE_CONCURRENCY)
 
     @Volatile
     private var cache: TranslateCache? = null
@@ -284,6 +288,7 @@ object TranslateRunner {
         fastOnly: Boolean = false,
         reuseBlocks: List<TranslateBlock>? = null,
         preloaded: Bitmap? = null,
+        queued: Boolean = false,
     ) {
         val store = cache(context)
         val overlay = TranslateSettings.isOverlayBackground(context)
@@ -291,12 +296,16 @@ object TranslateRunner {
         val mode = if (fastOnly) TranslateEngine.FAST else TranslateSettings.engine(context)
         var bitmap: Bitmap? = null
         val startedAt = System.currentTimeMillis()
+        val gate = if (queued) queuePages else readerPages
+        var waitMs = 0L
         var fetchMs = 0L
         var ocrMs = 0L
         var translateMs = 0L
         var renderMs = 0L
         try {
-            semaphore.withPermit {
+            val waitStarted = System.currentTimeMillis()
+            gate.withPermit {
+                waitMs = System.currentTimeMillis() - waitStarted
                 if (!force) {
                     val hit = hydrate(context, page.id) as? TranslateState.Done
                     if (hit != null) {
@@ -312,7 +321,7 @@ object TranslateRunner {
                 bitmap = page_
                 val rawBlocks = reuseBlocks ?: run {
                     val ocrStarted = System.currentTimeMillis()
-                    val read = engine.read(page_, TranslateSettings.SOURCE_LANGUAGE)
+                    val read = engine.read(page_, TranslateSettings.SOURCE_LANGUAGE, priority = !queued)
                     ocrMs += System.currentTimeMillis() - ocrStarted
                     read
                 }
@@ -399,7 +408,7 @@ object TranslateRunner {
             jobs.remove(page.id)
             // Where the page's time went, so a slow queue can be read back instead of guessed at.
             TranslateStore.timing(
-                "page=${page.id} fetch=${fetchMs} ocr=${ocrMs} tr=${translateMs} " +
+                "page=${page.id} wait=${waitMs} fetch=${fetchMs} ocr=${ocrMs} tr=${translateMs} " +
                     "render=${renderMs} total=${System.currentTimeMillis() - startedAt}",
             )
         }
@@ -529,6 +538,7 @@ object TranslateRunner {
                         fastOnly = true,
                         reuseBlocks = reuse,
                         preloaded = if (attempt == 0) preloaded else null,
+                        queued = true,
                     )
                 }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
@@ -923,8 +933,11 @@ object TranslateRunner {
     /** Pages translated at the same time in a chapter run. */
     private const val PAGE_WORKERS = 3
 
-    /** Pages whose image may be open at once: the workers plus the one fetched ahead of them. */
-    private const val PAGE_CONCURRENCY = 3
+    /** Pages translated at the same time while reading: unchanged from before the queue existed. */
+    private const val READER_CONCURRENCY = 2
+
+    /** Slots a chapter run may use: its own, separate from the reader's. */
+    private const val QUEUE_CONCURRENCY = 3
 
     private const val MIN_OCR_LETTERS = 5
     private const val FAST_TAG = "fast"

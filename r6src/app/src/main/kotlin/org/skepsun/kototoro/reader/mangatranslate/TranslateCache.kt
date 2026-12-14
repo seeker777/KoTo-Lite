@@ -92,6 +92,7 @@ class TranslateCache(context: Context) {
         jsonPart.writeText(encode(blocks, renderStyle))
         jsonPart.renameTo(json)
         if (!pinned) trim()
+        forgetNames()
         return Uri.fromFile(jpg)
     }
 
@@ -100,6 +101,7 @@ class TranslateCache(context: Context) {
      * place, so it is copied, not moved.
      */
     fun promote(key: String) {
+        forgetNames()
         val source = File(root, "$key.jpg")
         val target = File(pinnedRoot, "$key.jpg")
         if (target.isFile) return
@@ -112,6 +114,49 @@ class TranslateCache(context: Context) {
     }
 
     /** The key of a stored translation of this page, whichever folder it is in. */
+    /**
+     * The names of the files in the store, read once and reused until something is written. Asking
+     * "is this page stored?" a page at a time cost a stat per page per chapter, and a details screen
+     * with a few hundred translated chapters spent seconds doing nothing but that.
+     */
+    @Volatile
+    private var names: Set<String>? = null
+
+    private fun storeNames(): Set<String> {
+        names?.let { return it }
+        val collected = HashSet<String>(1024)
+        root.list()?.let { collected.addAll(it) }
+        pinnedRoot.list()?.let { collected.addAll(it) }
+        names = collected
+        return collected
+    }
+
+    private fun forgetNames() {
+        names = null
+    }
+
+    /** The stored key of every page in the list, or null where nothing is stored. */
+    fun storedKeys(pageIds: List<Long>): List<String?> {
+        val known = storeNames()
+        return pageIds.map { pageId ->
+            val plain = key(pageId, false, "fast")
+            val overlay = key(pageId, true, "fast")
+            when {
+                known.contains("$plain.jpg") -> plain
+                known.contains("$overlay.jpg") -> overlay
+                else -> null
+            }
+        }
+    }
+
+    /** How many of these pages were read and had no usable text. */
+    fun settledPages(pageIds: List<Long>): Int {
+        val known = storeNames()
+        return pageIds.count { known.contains(noTextName(it)) }
+    }
+
+    fun hasManifest(chapterId: Long): Boolean = File(pinnedRoot, "pages-$chapterId.txt").isFile
+
     fun findKey(pageId: Long): String? {
         for (overlay in booleanArrayOf(false, true)) {
             val key = key(pageId, overlay, "fast")
@@ -144,6 +189,7 @@ class TranslateCache(context: Context) {
 
     /** Forgets everything stored for one chapter: its pages, its page list and its marker. */
     fun clearChapter(chapterId: Long): Int {
+        forgetNames()
         val pages = manifest(chapterId).orEmpty()
         var removed = 0
         for (pageId in pages) {
@@ -165,6 +211,7 @@ class TranslateCache(context: Context) {
      * and must survive, or every translated chapter loses its mark on the next launch.
      */
     fun sweep() {
+        forgetNames()
         for (dir in arrayOf(root, pinnedRoot)) {
             val files = dir.listFiles() ?: continue
             for (file in files) {
@@ -184,6 +231,7 @@ class TranslateCache(context: Context) {
     }
 
     fun markChapterDone(chapterId: Long, pages: Int) {
+        forgetNames()
         pinnedRoot.mkdirs()
         runCatching { File(pinnedRoot, "chapter-$chapterId.done").writeText(pages.toString()) }
     }
@@ -195,6 +243,7 @@ class TranslateCache(context: Context) {
      * read again on every batch, and so a chapter made of such pages can still count as done.
      */
     fun markNoText(pageId: Long) {
+        forgetNames()
         runCatching { File(root, noTextName(pageId)).writeText("1") }
     }
 

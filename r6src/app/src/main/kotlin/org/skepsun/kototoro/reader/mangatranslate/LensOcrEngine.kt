@@ -21,7 +21,11 @@ class LensOcrEngine : OcrEngine {
         .callTimeout(150, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun read(bitmap: Bitmap, language: String): List<TranslateBlock> =
+    override suspend fun read(
+        bitmap: Bitmap,
+        language: String,
+        priority: Boolean,
+    ): List<TranslateBlock> =
         withContext(Dispatchers.IO) {
             val scaled = if (bitmap.width <= TARGET_WIDTH) {
                 bitmap

@@ -30,7 +30,7 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
     private val tilePermits = Semaphore(TILE_CONCURRENCY)
 
     /** Reads the page and returns its bubbles with the original text only. */
-    suspend fun read(bitmap: Bitmap, source: String): List<TranslateBlock> =
+    suspend fun read(bitmap: Bitmap, source: String, priority: Boolean = false): List<TranslateBlock> =
         withContext(Dispatchers.IO) {
             val tiles = planTiles(bitmap.width, bitmap.height)
             // A tall strip is several tiles. Reading them one after another put the whole page's
@@ -53,7 +53,7 @@ class PageTranslationEngine(private val ocr: OcrEngine) {
                                 return@withPermit emptyList()
                             }
                             try {
-                                val blocks = ocr.read(region, source)
+                                val blocks = ocr.read(region, source, priority)
                                 anySucceeded.set(true)
                                 mapToPage(blocks, tile, bitmap.height)
                             } catch (e: Exception) {

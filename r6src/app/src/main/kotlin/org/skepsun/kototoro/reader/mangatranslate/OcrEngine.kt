@@ -10,5 +10,8 @@ interface OcrEngine {
 
     val id: String
 
-    suspend fun read(bitmap: Bitmap, language: String): List<TranslateBlock>
+    /**
+     * @param priority a page the user is looking at: it takes a slot ahead of prefetched work.
+     */
+    suspend fun read(bitmap: Bitmap, language: String, priority: Boolean = false): List<TranslateBlock>
 }

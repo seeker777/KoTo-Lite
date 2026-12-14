@@ -300,6 +300,12 @@ python3 lite/r36_translation_fix.py
 git add -A
 git commit -q -m "fewer requests per page"
 
+### r37: the reader's pages keep their own slots and go first at the OCR gate, and a page's timing
+### line says how long it waited for one
+python3 lite/r37_translation_fix.py
+git add -A
+git commit -q -m "the reader never waits for a queue"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re

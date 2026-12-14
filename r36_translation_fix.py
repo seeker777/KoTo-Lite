@@ -49,7 +49,7 @@ need(ENGINE, 'GoogleTranslateClient.translateBatch')
 need(CACHE, 'fun markNoText(')
 need(CACHE, 'fun hasNoText(')
 need(RUNNER, 'store.markNoText(page.id)')
-need(STATUS, 'cache.hasNoText(pageId)')
+need(STATUS, 'A page that was read and had no text is settled')
 
 # versionCode
 text = read(GRADLE)

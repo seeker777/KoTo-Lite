@@ -49,10 +49,14 @@ object ChapterTranslationStatus {
 
     fun clear(chapterId: Long) {
         state.value = state.value - chapterId
+        checked.remove(chapterId)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val checking = ConcurrentHashMap.newKeySet<Long>()
+
+    /** Chapters already checked in this process: the store only grows while a chapter is running. */
+    private val checked = ConcurrentHashMap.newKeySet<Long>()
 
     /**
      * Marks a chapter translated when every one of its pages already has a translation, so a chapter
@@ -62,29 +66,33 @@ object ChapterTranslationStatus {
     fun reconcile(context: Context, chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
         val cache = TranslateCache(context.applicationContext)
-        for (chapterId in chapterIds) {
-            // A chapter that is being translated right now keeps its running state: reconciliation
-            // only fills in what nothing else is tracking.
+        // A chapter that is being translated right now keeps its running state, and a chapter that
+        // was checked already is not checked again: reconciliation only fills in what nothing else
+        // is tracking.
+        val todo = chapterIds.filter { chapterId ->
             val live = state.value[chapterId]?.state == State.RUNNING
-            if (live || isDone(chapterId) || !checking.add(chapterId)) continue
-            scope.launch {
+            !live && !isDone(chapterId) && chapterId !in checked && checking.add(chapterId)
+        }
+        if (todo.isEmpty()) return
+        // One pass on one thread. A coroutine per chapter, each asking the disk about every page of
+        // that chapter, is what made a details screen with hundreds of translated chapters wait.
+        scope.launch {
+            for (chapterId in todo) {
                 try {
-                    val pages = cache.manifest(chapterId) ?: return@launch
-                    if (pages.isEmpty()) return@launch
-                    val keys = pages.map { cache.findKey(it) }
+                    val pages = cache.manifest(chapterId) ?: continue
+                    if (pages.isEmpty()) continue
+                    val keys = cache.storedKeys(pages)
                     // A page that was read and had no text is settled: it counts as far as the
                     // chapter is concerned, otherwise a chapter with a picture-only page could
                     // never look translated.
-                    val found = pages.count { pageId ->
-                        cache.findKey(pageId) != null || cache.hasNoText(pageId)
-                    }
-                    if (found == 0) return@launch
+                    val found = keys.count { it != null } + cache.settledPages(pages)
+                    if (found == 0) continue
                     if (found < pages.size) {
                         // Half a chapter is worth knowing about: the row shows how far it got, and
                         // tapping the button again translates only what is missing.
                         set(chapterId, Status(State.PARTIAL, found, pages.size))
                         TranslateStore.record("partial chapter=$chapterId $found/${pages.size}")
-                        return@launch
+                        continue
                     }
                     for (key in keys) {
                         key?.let(cache::promote)
@@ -95,6 +103,7 @@ object ChapterTranslationStatus {
                 } catch (e: Exception) {
                     TranslateStore.record("reconcile failed chapter=$chapterId: ${e.message ?: e::class.java.simpleName}")
                 } finally {
+                    checked.add(chapterId)
                     checking.remove(chapterId)
                 }
             }
