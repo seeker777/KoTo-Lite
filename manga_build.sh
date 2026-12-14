@@ -343,6 +343,13 @@ python3 lite/r43_details_load_fix.py
 git add -A
 git commit -q -m "details load no longer waits on the download folder"
 
+### r44: the translation settings screen keeps only its controls: the engine
+### explanation, the whole-chapter explanation and hint, and the on-screen
+### diagnostic status go; the whole-chapter button and every other control stay
+python3 lite/r44_translation_settings_cleanup.py
+git add -A
+git commit -q -m "clean up the translation settings screen"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -379,12 +386,12 @@ fi
 ### each new rNN updates it here along with the tag and the release notes.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r43.apk"
+cp "$APK" "/tmp/kotolite-$VER-r44.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r43.apk"
-  sha256sum "/tmp/kotolite-$VER-r43.apk"
+  ls -l "/tmp/kotolite-$VER-r44.apk"
+  sha256sum "/tmp/kotolite-$VER-r44.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -397,17 +404,17 @@ fi
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 ### Each new rNN replaces the "What changed" section below; do not append older sections.
 {
-  printf '%s\n' "kotolite $VER-r43 (based on Kototoro $VER, manga-only build)" ""
-  printf '%s\n' "What changed in r43:"
-  printf '%s\n' "- Fixed: opening a manhwa no longer waits on the download folder before asking the source, so chapter lists load as fast as the source answers instead of sitting on Loading chapters for seconds."
-  printf '%s\n' "- The translated-chapter badges are checked in the background instead of freezing the chapter list while they are counted."
+  printf '%s\n' "kotolite $VER-r44 (based on Kototoro $VER, manga-only build)" ""
+  printf '%s\n' "What changed in r44:"
+  printf '%s\n' "- Cleaned up the translation settings screen: the explanation paragraphs and the diagnostic status text are gone, so the screen is just the controls."
+  printf '%s\n' "- The translate-the-whole-chapter button still appears in the translation settings while a chapter is open."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r43"
+TAG="kotolite-$VER-r44"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r43.apk" --title "kotolite $VER-r43" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r44.apk" --title "kotolite $VER-r44" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
