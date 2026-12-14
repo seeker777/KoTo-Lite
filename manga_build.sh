@@ -323,6 +323,19 @@ python3 lite/r40_translation_fix.py
 git add -A
 git commit -q -m "one archive per translated chapter"
 
+### r41: the CBZ is the chapter: loose originals go once the archive is verified, a chapter
+### packs as soon as its queue run finishes, and the scratch cache of pages read on the fly
+### moves out of the folder he picked into the app's own folder
+python3 lite/r41_translation_fix.py
+git add -A
+git commit -q -m "keep one archive per translated chapter and nothing loose"
+
+### r42: a chapter with no-text pages still packs: skipped pages are settled, packing
+### does not wait for the done marker, and a partly failed chapter repacks in place
+python3 lite/r42_translation_fix.py
+git add -A
+git commit -q -m "pack chapters with no-text pages into their CBZ"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -373,8 +386,12 @@ fi
 
 ### Publish
 {
-  printf '%s\n' "kotolite $VER-r7 (based on Kototoro $VER, manga-only build)" ""
-  printf '%s\n' "What changed in this build:"
+  printf '%s\n' "kotolite $VER-r42 (based on Kototoro $VER, manga-only build)" ""
+  printf '%s\n' "What changed in r42:"
+  printf '%s\n' "- Fixed: a chapter with blank or no-text pages now packs into its CBZ like any other, instead of staying as loose per-page files."
+  printf '%s\n' "- Each translated chapter is kept as one CBZ file in a folder per manhwa/manga, like chapter downloads. Once the CBZ is verified, the loose per-page files are removed, so nothing loose is left in the folder you picked."
+  printf '%s\n' ""
+  printf '%s\n' "What changed in earlier builds:"
   printf '%s\n' "- Translation now has an entry you can reach with translation switched off: reader options sheet, the gear top right, Reader settings, then the Manga translation row."
   printf '%s\n' "- The translate button in the reader is always visible now, and tapping it while translation is off opens its settings instead of doing nothing."
   printf '%s\n' "- Page translation is in this build: English to Arabic, and it is off until you turn it on."
@@ -409,12 +426,12 @@ fi
   printf '%s\n' "- The Spaces settings entry is gone, with its screen and the switcher UI that only configured it. Manga is the only space left in the build, so the library, search and the reader behave as before."
   printf '%s\n' "- Everything else is as in r4."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r7"
+TAG="kotolite-$VER-r42"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER.apk" --title "kotolite $VER-r7" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER.apk" --title "kotolite $VER-r42" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
