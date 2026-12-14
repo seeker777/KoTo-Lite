@@ -360,7 +360,7 @@ private fun DetailsLoadStatusLine(
 arabic_loading = 'جارٍ تحميل الفصول من %1$s'
 arabic_failed = 'تعذّر الوصول إلى %1$s'
 for path, loading, failed in (
-    (STRINGS, 'Loading chapters from %1$s' + ELLIPSIS, "Couldn't reach %1$s"),
+    (STRINGS, 'Loading chapters from %1$s' + ELLIPSIS, "Couldn\\'t reach %1$s"),
     (STRINGS_AR, arabic_loading + ELLIPSIS, arabic_failed),
 ):
     text = read(path)
