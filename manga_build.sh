@@ -336,6 +336,13 @@ python3 lite/r42_translation_fix.py
 git add -A
 git commit -q -m "pack chapters with no-text pages into their CBZ"
 
+### r43: opening a manhwa no longer waits on the download folder: the saved-copy
+### lookup runs beside the source fetch, fast paths only, badge prime off the main
+### thread, and each load records where its time went
+python3 lite/r43_details_load_fix.py
+git add -A
+git commit -q -m "details load no longer waits on the download folder"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -368,14 +375,16 @@ if ! ./gradlew :app:assembleBenchmark --no-daemon --stacktrace > /tmp/build.log 
 fi
 
 ### Package
+### The APK file name must carry the r number (Ahmed), matching the release tag below;
+### each new rNN updates it here along with the tag and the release notes.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER.apk"
+cp "$APK" "/tmp/kotolite-$VER-r43.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER.apk"
-  sha256sum "/tmp/kotolite-$VER.apk"
+  ls -l "/tmp/kotolite-$VER-r43.apk"
+  sha256sum "/tmp/kotolite-$VER-r43.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -385,53 +394,20 @@ if [ "${PUBLISH:-false}" != "true" ]; then
 fi
 
 ### Publish
+### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
+### Each new rNN replaces the "What changed" section below; do not append older sections.
 {
-  printf '%s\n' "kotolite $VER-r42 (based on Kototoro $VER, manga-only build)" ""
-  printf '%s\n' "What changed in r42:"
-  printf '%s\n' "- Fixed: a chapter with blank or no-text pages now packs into its CBZ like any other, instead of staying as loose per-page files."
-  printf '%s\n' "- Each translated chapter is kept as one CBZ file in a folder per manhwa/manga, like chapter downloads. Once the CBZ is verified, the loose per-page files are removed, so nothing loose is left in the folder you picked."
-  printf '%s\n' ""
-  printf '%s\n' "What changed in earlier builds:"
-  printf '%s\n' "- Translation now has an entry you can reach with translation switched off: reader options sheet, the gear top right, Reader settings, then the Manga translation row."
-  printf '%s\n' "- The translate button in the reader is always visible now, and tapping it while translation is off opens its settings instead of doing nothing."
-  printf '%s\n' "- Page translation is in this build: English to Arabic, and it is off until you turn it on."
-  printf '%s\n' "- The text on each page is read on the phone itself with ML Kit. Only the text is sent for translation, never the page images."
-  printf '%s\n' "- Translation uses the free keyless Google Translate endpoint, with two fallbacks behind it, so one endpoint failing does not stop it."
-  printf '%s\n' "- A translated page is saved on the phone, so it opens instantly next time, and the next two pages are translated ahead of you while you read."
-  printf '%s\n' "- No key, no account and no payment: it works as soon as you switch it on."
-  printf '%s\n' "- Everything else is as in r5."
-  printf '%s\n' ""
-  printf '%s\n' "- The Cloudstream video engine is gone: its plugin runtime, its host shims and its settings surfaces were removed, together with the NewPipe extractor, Jackson and the Cloudstream plugin repository handling that existed only for it. Video sources were the only thing it served."
-  printf '%s\n' "- Tracking sites are gone from the interface: the \"Site accounts and progress sync\" settings entry, its row in the top menu and the screen behind it were removed, and so was the Shikimori tab in search with its Discover-on-Shikimori panel."
-  printf '%s\n' "- English only: every other interface language was dropped, the language picker is gone, and the app comes up in English whatever the phone is set to."
-  printf '%s\n' "- Nothing else changed: the reader, search, filters, sources, downloads and the rest of the settings are the same as 2.6.5."
-  printf '%s\n' "- Page translation is not in this build: the r2 attempt did not work and was removed."
-  printf '%s\n' "- Video and novels are gone at source level: the video player, the novel reader and their settings screens are deleted, along with the video player and OCR dependencies."
-  printf '%s\n' "- Leftover translation, upscaling and torrent code removed, and the ML Kit OCR model files that no longer had a use."
-  printf '%s\n' "- The Notes screen is kept: it is part of the manga library, and only its novel/video rendering was cut."
-  printf '%s\n' "- The manga reader, downloads, the Discover feed, tracker notifications and the source runtimes (Tachiyomi/Mihon, TVBox, Legado) are unchanged."
-  printf '%s\n' "- Bear icons kept (launcher, download notification, shortcuts)."
-  printf '%s\n' "- Same app name, package and signing key as before, so it installs over the existing KoTo Lite."
-  printf '%s\n' ""
-  printf '%s\n' "What changed in r4:"
-  printf '%s\n' "- The reading statistics screen is gone, with its settings entry. The history header still shows the reading summary."
-  printf '%s\n' "- Source migration is gone: its screens, the migrate action on a title, the source-health banner and the duplicate check when a favourite is saved went with it. The duplicate detection the external backup import review uses stays, because that import still needs it."
-  printf '%s\n' "- Community ratings are gone: the rating section on a title, the community strip in the suggestions feed and the community settings were removed, together with the keys behind them."
-  printf '%s\n' "- Google Drive sync is gone: its settings screen, its sync services and its account wiring were removed. Local backups, WebDAV backup and restore are untouched."
-  printf '%s\n' "- Two bundled crypto libraries were dropped: the shipped TLS provider (conscrypt) and the secp256k1 native library. TLS uses the platform provider (TLS 1.3 on Android 10+, TLS 1.2 below), and nothing was left using secp256k1 once the community keys went."
-  printf '%s\n' "- Everything else is as in r3: the same manga sources, reader, downloads, search and filters."
-  printf '%s\n' ""
-  printf '%s\n' "What changed in r5:"
-  printf '%s\n' "- The Discover feed is gone: the compass toggle on the Explore tab, the feed page behind it, its row editor and its hide-from-library menu entry were removed. The sources list, the filters and search are exactly as they were."
-  printf '%s\n' "- The Spaces settings entry is gone, with its screen and the switcher UI that only configured it. Manga is the only space left in the build, so the library, search and the reader behave as before."
-  printf '%s\n' "- Everything else is as in r4."
+  printf '%s\n' "kotolite $VER-r43 (based on Kototoro $VER, manga-only build)" ""
+  printf '%s\n' "What changed in r43:"
+  printf '%s\n' "- Fixed: opening a manhwa no longer waits on the download folder before asking the source, so chapter lists load as fast as the source answers instead of sitting on Loading chapters for seconds."
+  printf '%s\n' "- The translated-chapter badges are checked in the background instead of freezing the chapter list while they are counted."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r42"
+TAG="kotolite-$VER-r43"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER.apk" --title "kotolite $VER-r42" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r43.apk" --title "kotolite $VER-r43" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
