@@ -306,6 +306,12 @@ python3 lite/r37_translation_fix.py
 git add -A
 git commit -q -m "the reader never waits for a queue"
 
+### r38: a stored chapter list is enough to draw a screen, offline means offline, the stored
+### snapshot goes up before any refresh, and a chapter's page list is remembered
+python3 lite/r38_translation_fix.py
+git add -A
+git commit -q -m "no screen waits on a dead link"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
