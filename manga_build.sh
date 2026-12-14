@@ -312,6 +312,12 @@ python3 lite/r38_translation_fix.py
 git add -A
 git commit -q -m "no screen waits on a dead link"
 
+### r39: a first load says it is loading, names the source it waits on, and gives up after 15s
+### with a retry instead of a placeholder
+python3 lite/r39_translation_fix.py
+git add -A
+git commit -q -m "a first load says it is loading"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
