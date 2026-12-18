@@ -523,6 +523,13 @@ python3 lite/r60_favorites_flicker.py
 git add -A
 git commit -q -m "r60 favorites cover flicker"
 
+### r62: translation -- OCR crop preprocessing for doubtful lines,
+### per-title name memory + scene context, suspicious-only review
+python3 lite/r62_ocr_preprocess.py
+python3 lite/r62_translation_memory.py
+git add -A
+git commit -q -m "r62 translation ocr memory review"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -572,12 +579,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r61.apk"
+cp "$APK" "/tmp/kotolite-$VER-r62.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r61.apk"
-  sha256sum "/tmp/kotolite-$VER-r61.apk"
+  ls -l "/tmp/kotolite-$VER-r62.apk"
+  sha256sum "/tmp/kotolite-$VER-r62.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -589,20 +596,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r61 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r61:"
-  printf '%s\n' "- Rebuilt on upstream Kototoro 2.6.12."
-  printf '%s\n' "- Covers no longer flash when switching between favourites tabs (upstream fix)."
-  printf '%s\n' "- English and Korean can be chosen as the translation source language, translated into Arabic."
-  printf '%s\n' "- New burgundy KoTo Lite icon everywhere, including notifications, and translation settings in Kototoro-style cards."
-  printf '%s\n' "- Unused tracker-suggestion, video-quality and novel-illustration surfaces removed."
+  printf '%s\n' "kotolite $VER-r62 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r62:"
+  printf '%s\n' "- Doubtful OCR lines are re-read from an enlarged, contrast-corrected crop, and only kept when clearly better."
+  printf '%s\n' "- Names are remembered per title so their Arabic spelling stays consistent across chapters."
+  printf '%s\n' "- Bubbles are translated with the previous bubbles as scene context."
+  printf '%s\n' "- Only suspicious bubbles get an extra review pass; whole chapters still use free translation."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r61"
+TAG="kotolite-$VER-r62"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r61.apk" --target devel --title "kotolite $VER-r61" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r62.apk" --target devel --title "kotolite $VER-r62" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
