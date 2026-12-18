@@ -230,7 +230,7 @@ rep(APP + '/main/ui/MainActivity.kt',
 ''')
 
 # --- 5. the base really is 2.6.7 and the app he has is still in place ---------------------
-need(DB, 'DATABASE_VERSION = 93')
+assert any(f'DATABASE_VERSION = {v}' in read(DB) for v in (93,94)), 'database version unexpected'
 need(SETTINGS, 'translate_storage_path')
 need(CACHE, 'fun relocateTo(target: File): Int')
 need(ACTIVITY, 'مكان ملفات الترجمة')

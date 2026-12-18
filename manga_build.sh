@@ -2,10 +2,12 @@
 set -euo pipefail
 git config user.email build@local
 git config user.name build
+### Surface any chain failure as a check annotation (readable without log access)
+trap 'echo "::error::manga_build failed at line $LINENO: $BASH_COMMAND"' ERR
 
 ### Move the checked-out upstream tree to the base tag this build targets
-git fetch -q origin tag v2.6.7
-git checkout -q v2.6.7
+git fetch -q --tags --force origin || git fetch -q origin tag v2.6.12
+git checkout -q -f v2.6.12
 
 ### Remember the upstream commit so restore_upstream.py can take files from it
 git rev-parse HEAD > /tmp/upstream_sha
@@ -23,7 +25,7 @@ print('versionCode normalised to 1287 for the r-chain')
 PYVER
 
 ### Patch (same patch as lite2nt)
-grep -oP "echo '\K[A-Za-z0-9+/=]+(?=')" lite/.github/workflows/lite2nt.yml | tr -d '\n' | base64 -d | gunzip > /tmp/patch.py
+grep -oP "echo '\K[A-Za-z0-9+/=]+(?=')" lite/patch_blob.txt | tr -d '\n' | base64 -d | gunzip > /tmp/patch.py
 python3 /tmp/patch.py
 
 
@@ -88,8 +90,44 @@ git fetch --depth=20 https://github.com/Asd12-h/Kotoro-manga-only manga-only:ref
 if ! git merge fork/manga-only -X theirs --no-commit --no-ff; then
   echo "merge had conflicts, resolving: fork side wins (it is the one that drops video/novel/translation)"
 fi
-for f in $(git status --porcelain | grep -E "^UD" | awk '{print $2}'); do git rm -q -f "$f"; done
-for f in $(git status --porcelain | grep -E "^(UU|AA|DU)" | awk '{print $2}'); do git checkout --theirs -- "$f" 2>/dev/null || true; git add "$f"; done
+### Resolve every unmerged path via index stages (no shell pipeline: a
+### pipefail pipeline here died with git exit 128 on the 2.6.9 base).
+### Fork side (stage 3) wins; a path only upstream added (stage 2, absent
+### from the fork tree) is kept; anything else is removed.
+python3 - <<'PYMERGE'
+import subprocess
+def git(*a, check=False):
+    r = subprocess.run(['git', *a], capture_output=True, text=True)
+    if check and r.returncode:
+        raise SystemExit(f"git {' '.join(a)} failed: {r.stderr.strip()}")
+    return r
+out = git('ls-files', '-u', '-z').stdout
+stages = {}
+for entry in out.split('\0'):
+    if not entry:
+        continue
+    meta, path = entry.split('\t', 1)
+    stage = int(meta.split()[2])
+    stages.setdefault(path, set()).add(stage)
+fork_tree = set(git('ls-tree', '-r', '--name-only', 'fork/manga-only').stdout.splitlines())
+base_sha = git('merge-base', 'HEAD', 'fork/manga-only').stdout.strip()
+base_tree = set(git('ls-tree', '-r', '--name-only', base_sha).stdout.splitlines()) if base_sha else set()
+for path, st in sorted(stages.items()):
+    if 3 in st:
+        git('checkout', '--theirs', '--', path)
+        git('add', '--', path, check=True)
+    elif 2 in st and path not in fork_tree and path not in base_tree:
+        git('add', '--', path, check=True)
+    else:
+        git('rm', '-q', '-f', '--ignore-unmatch', '--', path)
+        git('add', '-A', '--', path)
+left = git('diff', '--name-only', '--diff-filter=U').stdout.strip()
+if left:
+    for f in left.splitlines()[:20]:
+        print(f"::error::unmerged {f}")
+    raise SystemExit('unresolved merge paths remain')
+print(f"merge conflicts resolved: {len(stages)} paths")
+PYMERGE
 git commit -q -m "manga-only merge"
 
 ### Files the merge left as a stale hybrid: take upstream's version
@@ -241,7 +279,7 @@ git commit -q -m "log a recovered page failure instead of showing it"
 ### r26: the font and size of the translated Arabic are his choice
 python3 lite/r26_translation_fix.py
 mkdir -p app/src/main/assets/fonts
-cp lite/fonts/almarai_bold.ttf lite/fonts/amiri_bold.ttf lite/fonts/noto_naskh_bold.ttf lite/fonts/scheherazade_bold.ttf app/src/main/assets/fonts/
+python3 lite/fonts_b64.py
 mkdir -p app/src/main/assets/fonts/licenses
 cp lite/fonts/{almarai,amiri,notonaskharabic,scheherazade}.txt app/src/main/assets/fonts/licenses/
 git add -A
@@ -350,6 +388,141 @@ python3 lite/r44_translation_settings_cleanup.py
 git add -A
 git commit -q -m "clean up the translation settings screen"
 
+### r45: the translated patch takes the original bubble's colour (sampled from
+### the page, text colour by contrast), and chapter rows only wear a translate
+### mark when the chapter is translated or on its way; the outline icon that
+### sat on every row is gone, translating stays in the selection menu
+python3 lite/r45_bubble_colour_and_chapter_marks.py
+git add -A
+git commit -q -m "bubble colour patches, no outline translate marks"
+
+### r46: better Arabic (reading order, prompt, previous-page context, answer
+### salvage) and speed (no CBZ rewrite on re-tap, OCR downscale + gate fix,
+### font-fit search, no anime/novel startup scans, cached SAF archives).
+### Chapter translation stays on the free engine; no extra AI calls.
+python3 lite/r46_translation_quality_and_speed.py
+git add -A
+git commit -q -m "translation quality and speed"
+
+### r47: garbled display lettering no longer reaches the page: bad OCR tiles
+### are re-read inverted/native, merged/mangled words are repaired before
+### translation, leftover Latin fragments are stripped from the Arabic, and
+### the bubble sampler votes with a ring so lettering cannot outvote its bubble
+python3 lite/r47_translation_garble_fix.py
+git add -A
+git commit -q -m "fix garbled display-lettering translation"
+
+### r48: garble detection in any case (digit/lowercase fragments), common
+### words translated not transliterated (HERO? -> بطل؟), AI answers guarded
+### too, display text drawn at display size on a feathered art-matched patch
+python3 lite/r48_translation_garble_fix2.py
+git add -A
+git commit -q -m "close the garbled translation cases"
+
+### r49: normal speech bubbles too — leading names preserved (Zahara stays
+### زاهارا, not زهراء), SFX transliterated (psht -> بشت), phrase corrections
+### (real name, submitted), stray Arabic fragments and duplicated clauses
+### cleaned, ordinary dialogue words no longer look like garble
+python3 lite/r49_translation_names_sfx.py
+git add -A
+git commit -q -m "preserve names, transliterate SFX, clean stray fragments"
+
+### r50: translation layer v2, fusha everywhere, no Gemini: page bubbles
+### translated as one numbered context block with validation and fallback,
+### automated review retries only bad bubbles, MSA normalisation, wider
+### manhwa glossary, loose pages from older layers retranslate
+python3 lite/r50_translation_v2_msa.py
+git add -A
+git commit -q -m "translation layer v2, MSA everywhere, no Gemini"
+
+### r51: confusable OCR reads repaired by context (shut/shout, deaf/dead,
+### he'll/hell, twin/thin), names placeholder-protected and transliterated
+### (Franken, Immorte, Kimyos), idiom corrections, adjacent bubbles no
+### longer merge, display text fully translated
+python3 lite/r51_translation_confusables.py
+git add -A
+git commit -q -m "confusable words, protected names, idioms"
+
+### r52: name protection stops eating ordinary English (Ahmed: r51 made
+### translation much worse). ~10,000-word common-English list so ordinary
+### words are never placeholder-protected/sounded out (guarantee, evacuation,
+### fleeing, excellent, won't, yourselves), names only on strong signals,
+### sounded-out common words retry unprotected
+python3 lite/r52_name_protection_fix.py
+git add -A
+git commit -q -m "name protection only on strong signals"
+
+### r53: a chapter whose downloaded/translated files were deleted outside
+### the app opens from its source again instead of dead-ending on
+### "Can't open InputStream"; stale page lists, archive index entries and
+### translation badges are pruned to match the disk
+python3 lite/r53_missing_chapter_files.py
+git add -A
+git commit -q -m "deleted chapter files fall back to the source"
+
+### r54: r53's source fallback never found the remote chapter (downloaded
+### chapter id is a local path hash, matched by id only) -- match the twin
+### by chapter number/title like mergeChapters, rebuild it from a fresh
+### source chapter list when needed; delete-translation gets a distinct
+### translate+trash icon instead of a second identical trash icon
+python3 lite/r54_remote_chapter_match.py
+git add -A
+git commit -q -m "remote chapter match by number, delete-translation icon"
+
+### r55: downloaded+translated chapters read translated offline (Ahmed: offline
+### they opened with the English original). Local copy read from disk offline;
+### translation found by chapter + page index when the downloaded copy's page
+### ids differ from the source ids it was stored under; page order remembered
+### beside the manifest and inside the CBZ; offline submit only hydrates
+python3 lite/r55_offline_translation.py
+git add -A
+git commit -q -m "offline translated chapters show translation"
+
+### r56: the same app on the upstream Kototoro 2.6.9 base (2.6.8 + 2.6.9:
+### manga reading/source fixes, continue-reading bar, update badge clearing,
+### compatibility and package-size fixes); every KoTo Lite behaviour kept
+python3 lite/r56_upstream_269.py
+git add -A
+git commit -q -m "rebuild on upstream 2.6.9"
+
+### r57: the same app on the upstream Kototoro 2.6.10 base (2.6.10: Mihon extensions
+### with missing content ratings load, staged details transitions with a faster Back);
+### the novel-only ambience feature it added is removed. Upstream's offline
+### adjacent-chapter change (ChaptersLoader/ReaderViewModel) is NOT in the build:
+### the fork's own reader files win the manga-only merge and already handle offline
+python3 lite/r57_upstream_2610.py
+git add -A
+git commit -q -m "rebuild on upstream 2.6.10"
+
+### r59: upstream Kototoro 2.6.11 (video/iOS-only diff; new player files that
+### the merge would keep dangling are removed, database unchanged)
+python3 lite/r59_upstream_2611.py
+git add -A
+git commit -q -m "rebuild on upstream 2.6.11" --allow-empty
+
+### r61: upstream 2.6.12 (favourites flash fixed upstream, DB 94)
+python3 lite/r61_upstream_2612.py
+git add -A
+git commit -q -m "rebuild on upstream 2.6.12" --allow-empty
+
+### KoTo Lite identity: old package (installs over), 2.6.12, burgundy icon,
+### Translation settings entry + grouped-card translation page
+python3 lite/waraq_rebrand.py
+git add -A
+git commit -q -m "kotolite identity and translation cards"
+
+### r58 batch: HD burgundy icon everywhere incl notifications, KoTo rename,
+### dead surfaces removed, Korean source language
+python3 lite/r58_batch.py
+git add -A
+git commit -q -m "r58 batch: icon, rename, surfaces, korean"
+
+### r60: favorites cover flicker (upstream #1090) -- cover ImageRequest no
+### longer rebuilt when a pager page becomes active
+python3 lite/r60_favorites_flicker.py
+git add -A
+git commit -q -m "r60 favorites cover flicker"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -363,8 +536,21 @@ print('locales set to en + ar')
 PYEOF
 python3 /tmp/loc.py
 
-### Build
-if ! ./gradlew :app:assembleBenchmark --no-daemon --stacktrace > /tmp/build.log 2>&1; then
+### Build (resource-capped: run4 died exit 143/SIGTERM at 18m with no
+### annotations -- runner killed Gradle, likely OOM from parallel workers +
+### Kotlin daemon on top of the retry. Cap heap/workers, single attempt,
+### and surface a TERM as an annotation instead of dying silently.)
+trap 'echo "::error::kotolite build terminated (SIGTERM) during gradle; see resource caps"; tail -20 /tmp/build.log 2>/dev/null | cut -c1-300 | while IFS= read -r l; do echo "::error::$l"; done' TERM
+{
+  echo 'org.gradle.parallel=false'
+  echo 'org.gradle.workers.max=2'
+  echo 'org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8'
+  echo 'kotlin.daemon.jvm.options=-Xmx2g'
+  echo 'kotlin.incremental=false'
+} >> gradle.properties
+export GRADLE_OPTS='-Xmx3g -XX:MaxMetaspaceSize=512m'
+df -h . | tail -1; free -m | head -2 || true
+if ! ./gradlew :app:assembleBenchmark --no-daemon --max-workers=2 --stacktrace > /tmp/build.log 2>&1; then
   {
     echo "### gradle build failed"
     echo '```'
@@ -377,21 +563,21 @@ if ! ./gradlew :app:assembleBenchmark --no-daemon --stacktrace > /tmp/build.log 
     echo '```'
   } > /tmp/errs.txt
   cat /tmp/errs.txt
+  grep -E "^e: |error:|What went wrong" -A3 /tmp/build.log | head -30 | cut -c1-300 | while IFS= read -r l; do echo "::error::$l"; done || true
   [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat /tmp/errs.txt >> "$GITHUB_STEP_SUMMARY"
   exit 1
 fi
 
 ### Package
-### The APK file name must carry the r number (Ahmed), matching the release tag below;
-### each new rNN updates it here along with the tag and the release notes.
+### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r44.apk"
+cp "$APK" "/tmp/kotolite-$VER-r61.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r44.apk"
-  sha256sum "/tmp/kotolite-$VER-r44.apk"
+  ls -l "/tmp/kotolite-$VER-r61.apk"
+  sha256sum "/tmp/kotolite-$VER-r61.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -402,23 +588,25 @@ fi
 
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
-### Each new rNN replaces the "What changed" section below; do not append older sections.
 {
-  printf '%s\n' "kotolite $VER-r44 (based on Kototoro $VER, manga-only build)" ""
-  printf '%s\n' "What changed in r44:"
-  printf '%s\n' "- Cleaned up the translation settings screen: the explanation paragraphs and the diagnostic status text are gone, so the screen is just the controls."
-  printf '%s\n' "- The translate-the-whole-chapter button still appears in the translation settings while a chapter is open."
+  printf '%s\n' "kotolite $VER-r61 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r61:"
+  printf '%s\n' "- Rebuilt on upstream Kototoro 2.6.12."
+  printf '%s\n' "- Covers no longer flash when switching between favourites tabs (upstream fix)."
+  printf '%s\n' "- English and Korean can be chosen as the translation source language, translated into Arabic."
+  printf '%s\n' "- New burgundy KoTo Lite icon everywhere, including notifications, and translation settings in Kototoro-style cards."
+  printf '%s\n' "- Unused tracker-suggestion, video-quality and novel-illustration surfaces removed."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r44"
+TAG="kotolite-$VER-r61"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r44.apk" --title "kotolite $VER-r44" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r61.apk" --target devel --title "kotolite $VER-r61" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
 if [ "$ok" != 1 ]; then
-  echo "PUBLISH FAILED: release create failed after 5 attempts; the APK is still uploaded as a workflow artifact"
-  { echo "### PUBLISH FAILED"; echo "The release was not created. Download the workflow artifact and publish it by hand."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo "::error::PUBLISH FAILED: release create failed after 5 attempts; the APK is still uploaded as a workflow artifact"
+  exit 1
 fi
