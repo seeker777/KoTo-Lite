@@ -26,8 +26,8 @@ def gradle(s):
     assert "applicationId 'org.skepsun.kototoro'" in s, 'base applicationId changed'
     assert "applicationIdSuffix = '.lite'" in s, 'benchmark .lite suffix missing'
     assert "versionName = '2.6.12'" in s, 'versionName is not Kototoro 2.6.12'
-    s2, n = re.subn(r"versionCode = \d+", "versionCode = 1351", s, count=1)
-    assert n == 1 and "versionCode = 1351" in s2
+    s2, n = re.subn(r"versionCode = \d+", "versionCode = 1352", s, count=1)
+    assert n == 1 and "versionCode = 1352" in s2
     return s2
 edit('app/build.gradle', gradle)
 
@@ -75,4 +75,4 @@ target = root / 'app/src/main/kotlin/org/skepsun/kototoro/reader/mangatranslate/
 assert target.exists()
 target.write_text(new_page, encoding='utf-8')
 print('kotolite: translation page card layout installed')
-print('kotolite identity done: KoTo Lite 2.6.12 (1351), burgundy icon')
+print('kotolite identity done: KoTo Lite 2.6.12 (1352), burgundy icon')
