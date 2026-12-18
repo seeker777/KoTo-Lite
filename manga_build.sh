@@ -530,6 +530,14 @@ python3 lite/r62_translation_memory.py
 git add -A
 git commit -q -m "r62 translation ocr memory review"
 
+### r63: one bubble = one sentence (grouping judged in lines), Arabic
+### never drawn clipped, duplicated tails dropped, comparative words
+### never sounded out, translation version 5 so pages retranslate
+python3 lite/r63_grouping_render.py
+python3 lite/r63_translation_fixes.py
+git add -A
+git commit -q -m "r63 bubble grouping clipping duplication"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -579,12 +587,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r62.apk"
+cp "$APK" "/tmp/kotolite-$VER-r63.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r62.apk"
-  sha256sum "/tmp/kotolite-$VER-r62.apk"
+  ls -l "/tmp/kotolite-$VER-r63.apk"
+  sha256sum "/tmp/kotolite-$VER-r63.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -596,19 +604,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r62 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r62:"
-  printf '%s\n' "- Doubtful OCR lines are re-read from an enlarged, contrast-corrected crop, and only kept when clearly better."
-  printf '%s\n' "- Names are remembered per title so their Arabic spelling stays consistent across chapters."
-  printf '%s\n' "- Bubbles are translated with the previous bubbles as scene context."
-  printf '%s\n' "- Only suspicious bubbles get an extra review pass; whole chapters still use free translation."
+  printf '%s\n' "kotolite $VER-r63 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r63:"
+  printf '%s\n' "- A bubble is translated as one sentence again: its first line is no longer split off small above the rest."
+  printf '%s\n' "- Arabic is verified inside its box before drawing, so text is no longer clipped at the edges."
+  printf '%s\n' "- Repeated clause tails from page seams are dropped, and ordinary words like busier are never sounded out as names."
+  printf '%s\n' "- Translation cache version bumped so stored loose pages retranslate with the fixes; archived chapters keep their text until retranslated."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r62"
+TAG="kotolite-$VER-r63"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r62.apk" --target devel --title "kotolite $VER-r62" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r63.apk" --target devel --title "kotolite $VER-r63" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
