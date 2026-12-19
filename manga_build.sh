@@ -574,6 +574,17 @@ python3 lite/r69_boundary_bridge.py
 git add -A
 git commit -q -m "r69 boundary bridge cut bubbles whole"
 
+### r70: one utterance across two bubbles, and no source line drawn as Arabic.
+### r64 answers one bubble per request, so a sentence the artist split across
+### two adjacent bubbles came back as two sentences; bubbles that read as one
+### utterance now travel as one text and the answer is split back across them.
+### An answer that is still Hangul, or the source unchanged, counts as bad,
+### is retried, and is never drawn as if it were Arabic. No cache format,
+### settings key or store version change.
+python3 lite/r70_utterance_join.py
+git add -A
+git commit -q -m "r70 utterance join across bubbles, foreign answers never drawn"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
