@@ -561,6 +561,15 @@ python3 lite/r66_enclosure_grouping.py
 git add -A
 git commit -q -m "r66 enclosure bubble grouping"
 
+### r67: the Korean box that still split -- border judged past its
+### anti-aliased fringe, narration box found by its straight sides when
+### the flood refuses it (three sides + page edge for a site-sliced box),
+### deletion really clears AI pages/no-text/states, diagnostics always,
+### translation version 8
+python3 lite/r67_box_fallback_cache.py
+git add -A
+git commit -q -m "r67 box border fallback cache invalidation"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -610,12 +619,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r66.apk"
+cp "$APK" "/tmp/kotolite-$VER-r67.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r66.apk"
-  sha256sum "/tmp/kotolite-$VER-r66.apk"
+  ls -l "/tmp/kotolite-$VER-r67.apk"
+  sha256sum "/tmp/kotolite-$VER-r67.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -627,17 +636,18 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r66 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r66:"
-  printf '%s\n' "- One bubble or narration box is one sentence in every language now: lines inside the same bubble are no longer split."
-  printf '%s\n' "- The whole bubble interior is covered, so no pieces of the original text remain."
+  printf '%s\n' "kotolite $VER-r67 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r67:"
+  printf '%s\n' "- A narration box is now also found by its straight sides when the first check misses it, including a box the site sliced across page images, so its lines stay one unit and no original text remains inside it."
+  printf '%s\n' "- Deleting a chapter translation now really deletes every stored form of it, so translating it again starts from scratch instead of bringing the old pages back."
+  printf '%s\n' "- Translation diagnostics record what was found on every page."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r66"
+TAG="kotolite-$VER-r67"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r66.apk" --target devel --title "kotolite $VER-r66" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r67.apk" --target devel --title "kotolite $VER-r67" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
