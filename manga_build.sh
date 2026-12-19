@@ -546,6 +546,13 @@ python3 lite/r64_lexical_guards.py
 git add -A
 git commit -q -m "r64 isolated bubbles lexical guards"
 
+### r65: instant chapter deletion (no background message, UI updates
+### immediately) and the exact old blue/light-blue icon back everywhere
+python3 lite/r65_instant_delete.py
+python3 lite/r65_icon.py
+git add -A
+git commit -q -m "r65 instant delete old blue icon"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -595,12 +602,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r64.apk"
+cp "$APK" "/tmp/kotolite-$VER-r65.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r64.apk"
-  sha256sum "/tmp/kotolite-$VER-r64.apk"
+  ls -l "/tmp/kotolite-$VER-r65.apk"
+  sha256sum "/tmp/kotolite-$VER-r65.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -612,19 +619,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r64 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r64:"
-  printf '%s\n' "- Bubbles are translated isolated again: no context prefix or numbered block, so meaning no longer leaks between bubbles. Same or fewer requests."
-  printf '%s\n' "- Prefixed words like inhuman and invincible are never split or sounded out; genre vocabulary added."
-  printf '%s\n' "- Lone interjections (HM-, AH!!!) answered locally, one-word seam repeats dropped, short bubbles and lost negations checked."
-  printf '%s\n' "- Translation cache version bumped; archived chapters keep their text until retranslated."
+  printf '%s\n' "kotolite $VER-r65 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r65:"
+  printf '%s
+' "- Deleting downloaded chapters is immediate now: no background message, the list updates at once."
+  printf '%s
+' "- The old blue and light-blue app icon is back, everywhere including notifications."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r64"
+TAG="kotolite-$VER-r65"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r64.apk" --target devel --title "kotolite $VER-r64" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r65.apk" --target devel --title "kotolite $VER-r65" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
