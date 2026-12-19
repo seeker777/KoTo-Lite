@@ -554,6 +554,13 @@ python3 lite/r65_icon.py
 git add -A
 git commit -q -m "r65 instant delete current icon in blue"
 
+### r66: enclosure-first bubble grouping in all languages -- all OCR
+### lines inside the same bubble/box are one sentence regardless of
+### language or gaps, whole interior patched, translation version 7
+python3 lite/r66_enclosure_grouping.py
+git add -A
+git commit -q -m "r66 enclosure bubble grouping"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -603,12 +610,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r65.apk"
+cp "$APK" "/tmp/kotolite-$VER-r66.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r65.apk"
-  sha256sum "/tmp/kotolite-$VER-r65.apk"
+  ls -l "/tmp/kotolite-$VER-r66.apk"
+  sha256sum "/tmp/kotolite-$VER-r66.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -620,19 +627,17 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r65 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r65:"
-  printf '%s
-' "- Deleting downloaded chapters is immediate now: no background message, the list updates at once."
-  printf '%s
-' "- The app icon keeps its current shape, now blue on light blue."
+  printf '%s\n' "kotolite $VER-r66 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r66:"
+  printf '%s\n' "- One bubble or narration box is one sentence in every language now: lines inside the same bubble are no longer split."
+  printf '%s\n' "- The whole bubble interior is covered, so no pieces of the original text remain."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r65"
+TAG="kotolite-$VER-r66"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r65.apk" --target devel --title "kotolite $VER-r65" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r66.apk" --target devel --title "kotolite $VER-r66" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
