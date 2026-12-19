@@ -634,12 +634,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r69.apk"
+cp "$APK" "/tmp/kotolite-$VER-r70.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r69.apk"
-  sha256sum "/tmp/kotolite-$VER-r69.apk"
+  ls -l "/tmp/kotolite-$VER-r70.apk"
+  sha256sum "/tmp/kotolite-$VER-r70.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -651,19 +651,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r69 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r69:"
-  printf '%s\n' "- A bubble or box cut in two by a page slice is now read whole across the cut when a chapter is translated, instead of half a sentence on each page with the original lettering showing. Same rule in Korean and English."
-  printf '%s\n' "- Bubbles that were left untranslated: a second OCR read can no longer replace a page with fewer bubbles, a page read as empty is read again inverted, one-character Korean lines and short lines are kept, a page is only settled as no-text when it is truly empty, normal Korean is no longer treated as a bad translation just because Arabic is longer, and blank bubbles are retried first."
-  printf '%s\n' "- Bubble shape and size are exactly r65: a repaired bubble is the same bubble, whole instead of half, and bubbles the cut did not hurt are not touched."
+  printf '%s\n' "kotolite $VER-r70 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r70:"
+  printf '%s\n' "- A sentence the artist split across two bubbles is translated as one sentence again: bubbles that read as one utterance are sent together and the answer is split back across them, instead of each half becoming a sentence of its own."
+  printf '%s\n' "- A line that comes back still in the source language, or not translated at all, is retried and is never drawn over the bubble as if it were Arabic. The original lettering stays instead."
+  printf '%s\n' "- Everything from r69 is unchanged: bubble look, grouping, page-slice repair, OCR. No settings, cache or library format change."
   printf '%s\n' "- A chapter translated before must be deleted and translated again to get this."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r69"
+TAG="kotolite-$VER-r70"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r69.apk" --target devel --title "kotolite $VER-r69" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r70.apk" --target devel --title "kotolite $VER-r70" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
