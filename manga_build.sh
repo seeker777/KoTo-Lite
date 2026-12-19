@@ -547,11 +547,12 @@ git add -A
 git commit -q -m "r64 isolated bubbles lexical guards"
 
 ### r65: instant chapter deletion (no background message, UI updates
-### immediately) and the exact old blue/light-blue icon back everywhere
+### immediately) and the current icon shape recoloured blue on light blue
+### (Ahmed corrected r65: current shape, old colours only -- not the old bear)
 python3 lite/r65_instant_delete.py
 python3 lite/r65_icon.py
 git add -A
-git commit -q -m "r65 instant delete old blue icon"
+git commit -q -m "r65 instant delete current icon in blue"
 
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
@@ -624,7 +625,7 @@ fi
   printf '%s
 ' "- Deleting downloaded chapters is immediate now: no background message, the list updates at once."
   printf '%s
-' "- The old blue and light-blue app icon is back, everywhere including notifications."
+' "- The app icon keeps its current shape, now blue on light blue."
 } > /tmp/notes.txt
 TAG="kotolite-$VER-r65"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
