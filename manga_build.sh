@@ -617,6 +617,16 @@ python3 lite/r72_render_floor_and_grouping.py
 git add -A
 git commit -q -m "r72 legible floor and line grouping"
 
+### r72 part two: the translation font size is one slider, 1 to 100, instead of the
+### three choices (0.85/1.0/1.15) whose largest could not reach past the normal one
+### because the renderer clamped its growth target with min(scale, 1f). Scale is now
+### 0.30 at 1 and 2.50 at 100, default 40 (a touch above the old maximum), the old
+### choice migrates on first read, renderStyle carries the number so cached pages
+### re-render, and the 10.5px floor still wins over a very low value.
+python3 lite/r72_font_size.py
+git add -A
+git commit -q -m "r72 translation font size slider 1-100"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -687,6 +697,7 @@ fi
   printf '%s\n' "What changed in r72:"
   printf '%s\n' "- A line inside a bubble that used to come out as a thin illegible band is gone: a bubble whose lines were being treated as separate boxes is read as one bubble again, and nothing is drawn below a readable size any more. A bubble that cannot be fitted legibly keeps its original lettering whole instead of a smeared line."
   printf '%s\n' "- Fewer bubbles are left in Korean: the same grouping fix means one box carries the whole bubble's Arabic, and the free engine's translation is kept when the AI has nothing for a bubble."
+  printf '%s\n' "- New: حجم الترجمة is a slider from 1 to 100 instead of three fixed choices, so you can make the Arabic clearly bigger than the old maximum. 40 is the shipped look, 100 is the largest that fits the bubble. A very low number still renders at the smallest readable size rather than an unreadable one."
   printf '%s\n' "- Everything from r71 is unchanged: the 2.7.4 base, extension reading modes and ratings, favourites covers, the predictive-back fix. No database or settings change: same package and signature, installs over the old build."
   printf '%s\n' "- A chapter translated before must be deleted and translated again to get this."
 } > /tmp/notes.txt
