@@ -145,7 +145,8 @@ rep(ACTIVITY,
                 }''',
     '''                item {
                     androidx.compose.foundation.layout.Column(
-                        modifier = androidx.compose.foundation.layout.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
