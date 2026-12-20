@@ -25,7 +25,7 @@ def edit(rel, fn):
 def gradle(s):
     assert "applicationId 'org.skepsun.kototoro'" in s, 'base applicationId changed'
     assert "applicationIdSuffix = '.lite'" in s, 'benchmark .lite suffix missing'
-    assert "versionName = '2.6.12'" in s, 'versionName is not Kototoro 2.6.12'
+    assert any(f"versionName = '{v}'" in s for v in ('2.6.12', '2.7.4')), 'versionName is not a known Kototoro base'
     s2, n = re.subn(r"versionCode = \d+", "versionCode = 1357", s, count=1)
     assert n == 1 and "versionCode = 1357" in s2
     return s2

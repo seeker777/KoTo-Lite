@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: Kototoro-app/Kototoro
-          ref: v2.6.4
+          ref: v2.7.4
           submodules: recursive
           fetch-depth: 0
       - uses: actions/checkout@v5

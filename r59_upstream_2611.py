@@ -12,7 +12,7 @@ new video files/tests and assert nothing remaining references them.
 import os, sys
 def die(m): print('r59: '+m); sys.exit(1)
 gradle=open('app/build.gradle',encoding='utf-8').read()
-if not any(f"versionName = '{v}'" in gradle for v in ('2.6.11','2.6.12')): die('base is not upstream 2.6.11/2.6.12')
+if not any(f"versionName = '{v}'" in gradle for v in ('2.6.11','2.6.12','2.7.0','2.7.1','2.7.2','2.7.3','2.7.4')): die('base is not upstream 2.6.11/2.6.12')
 db='core-db/src/commonMain/kotlin/org/skepsun/kototoro/core/db/MangaDatabase.kt'
 if not any(f'DATABASE_VERSION = {v}' in open(db,encoding='utf-8').read() for v in (93,94)): die('database version changed; check migration')
 APP='app/src/main/kotlin/org/skepsun/kototoro/video'

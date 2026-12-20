@@ -5,7 +5,7 @@ DB 93->94 with upstream migration. Assert base, migration, cover fix."""
 import os,sys
 def die(m): print('r61: '+m); sys.exit(1)
 g=open('app/build.gradle',encoding='utf-8').read()
-if "versionName = '2.6.12'" not in g: die('base is not 2.6.12')
+if not any(f"versionName = '{v}'" in g for v in ('2.6.12','2.7.0','2.7.1','2.7.2','2.7.3','2.7.4')): die('base is not 2.6.12 or 2.7.x')
 db=open('core-db/src/commonMain/kotlin/org/skepsun/kototoro/core/db/MangaDatabase.kt',encoding='utf-8').read()
 if 'DATABASE_VERSION = 94' not in db: die('db not 94')
 if not os.path.exists('core-db/src/commonMain/kotlin/org/skepsun/kototoro/core/db/migrations/Migration93To94.kt'): die('migration 93->94 missing')

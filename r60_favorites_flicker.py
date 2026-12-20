@@ -33,7 +33,7 @@ if s.count(OLD) != 1:
 s = s.replace(OLD, NEW, 1)
 # Post-conditions, both sides: flip key gone, function/request/transition intact
 assert OLD not in s and NEW in s
-assert 'private fun rememberContentCoverRequest(' in s
+assert 'fun rememberContentCoverRequest(' in s   # upstream 2.7 made it internal
 assert 'allowCrossfade = allowCrossfade,' in s          # request still honours first value
 assert '.crossfade(allowCrossfade)' in s
 assert 'allowCrossfade = !sharedTransitionEnabled' in s  # callers/transition untouched

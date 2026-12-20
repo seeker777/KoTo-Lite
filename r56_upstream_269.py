@@ -24,7 +24,7 @@ def read(path):
 
 
 gradle = read(GRADLE)
-if not any(f"versionName = '{v}'" in gradle for v in ('2.6.9','2.6.10','2.6.11','2.6.12')):
+if not any(f"versionName = '{v}'" in gradle for v in ('2.6.9','2.6.10','2.6.11','2.6.12','2.7.0','2.7.1','2.7.2','2.7.3','2.7.4')):
     die('base is not upstream 2.6.9+')
 if not any(f'DATABASE_VERSION = {v}' in read(DB) for v in (93,94)):
     die('database version changed upstream; check migration before shipping')

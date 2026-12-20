@@ -16,8 +16,8 @@ git config user.name build
 trap 'echo "::error::manga_build failed at line $LINENO: $BASH_COMMAND"' ERR
 
 ### Move the checked-out upstream tree to the base tag this build targets
-git fetch -q --tags --force origin || git fetch -q origin tag v2.6.12
-git checkout -q -f v2.6.12
+git fetch -q --tags --force origin || git fetch -q origin tag v2.7.4
+git checkout -q -f v2.7.4
 
 ### Remember the upstream commit so restore_upstream.py can take files from it
 git rev-parse HEAD > /tmp/upstream_sha
@@ -595,6 +595,17 @@ python3 lite/r70_utterance_join.py
 git add -A
 git commit -q -m "r70 utterance join across bubbles, foreign answers never drawn"
 
+### r71: the same app on the upstream Kototoro 2.7.4 base (was 2.6.12). The
+### 2.7.x range is mostly iOS, desktop, video and novel; what reaches this
+### build is TachiyomiX extension reading mode + content rating, favourites
+### keeping the picked cover, the predictive-back pin, and navigation polish.
+### Reader, OCR and translation files stay KoTo Lite's own. DB stays 94, so
+### the library carries over with no migration. The split-sentence diagnostics
+### stay unshipped and follow as r72.
+python3 lite/r71_upstream_274.py
+git add -A
+git commit -q -m "r71 rebuild on upstream 2.7.4"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -644,12 +655,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r70.apk"
+cp "$APK" "/tmp/kotolite-$VER-r71.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r70.apk"
-  sha256sum "/tmp/kotolite-$VER-r70.apk"
+  ls -l "/tmp/kotolite-$VER-r71.apk"
+  sha256sum "/tmp/kotolite-$VER-r71.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -661,19 +672,20 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r70 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r70:"
-  printf '%s\n' "- A sentence the artist split across two bubbles is translated as one sentence again: bubbles that read as one utterance are sent together and the answer is split back across them, instead of each half becoming a sentence of its own."
-  printf '%s\n' "- A line that comes back still in the source language, or not translated at all, is retried and is never drawn over the bubble as if it were Arabic. The original lettering stays instead."
-  printf '%s\n' "- Everything from r69 is unchanged: bubble look, grouping, page-slice repair, OCR. No settings, cache or library format change."
-  printf '%s\n' "- A chapter translated before must be deleted and translated again to get this."
+  printf '%s\n' "kotolite $VER-r71 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r71:"
+  printf '%s\n' "- Rebuilt on the new upstream Kototoro 2.7.4 (was 2.6.12)."
+  printf '%s\n' "- Extensions: TachiyomiX extensions now report their reading mode and content rating, so their titles open in the right reader mode and are not dropped by the rating filter."
+  printf '%s\n' "- Favourites keep the cover you picked instead of switching back on its own."
+  printf '%s\n' "- The predictive-back crash is fixed (navigation library pinned)."
+  printf '%s\n' "- Reader, translation and OCR are the r70 code, unchanged. No database or settings change: same package and signature, installs over the old build, library and settings stay."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r70"
+TAG="kotolite-$VER-r71"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r70.apk" --target devel --title "kotolite $VER-r70" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r71.apk" --target devel --title "kotolite $VER-r71" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
