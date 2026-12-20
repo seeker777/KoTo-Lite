@@ -627,6 +627,17 @@ python3 lite/r72_font_size.py
 git add -A
 git commit -q -m "r72 translation font size slider 1-100"
 
+### r73: the Arabic fills the bubble. The fit used to stop at a fixed target (about
+### 20px at the default slider), so a bubble whose Korean lettering was small kept two
+### thirds of its space empty. The target is gone, the box now grows into the bubble by
+### scanning outward while the pixels are still the bubble's colour (capped at 2.2x and
+### by neighbours), the growth stages reach double size, and the slider scales the
+### ceiling so 100 can go past the old 44px cap. The 10.5px floor and the verified fit
+### are unchanged, so nothing overflows or clips.
+python3 lite/r73_fill_bubble.py
+git add -A
+git commit -q -m "r73 translation fills the bubble"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -676,12 +687,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r72.apk"
+cp "$APK" "/tmp/kotolite-$VER-r73.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r72.apk"
-  sha256sum "/tmp/kotolite-$VER-r72.apk"
+  ls -l "/tmp/kotolite-$VER-r73.apk"
+  sha256sum "/tmp/kotolite-$VER-r73.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -693,20 +704,20 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r72 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r72:"
-  printf '%s\n' "- A line inside a bubble that used to come out as a thin illegible band is gone: a bubble whose lines were being treated as separate boxes is read as one bubble again, and nothing is drawn below a readable size any more. A bubble that cannot be fitted legibly keeps its original lettering whole instead of a smeared line."
-  printf '%s\n' "- Fewer bubbles are left in Korean: the same grouping fix means one box carries the whole bubble's Arabic, and the free engine's translation is kept when the AI has nothing for a bubble."
-  printf '%s\n' "- New: حجم الترجمة is a slider from 1 to 100 instead of three fixed choices, so you can make the Arabic clearly bigger than the old maximum. 40 is the shipped look, 100 is the largest that fits the bubble. A very low number still renders at the smallest readable size rather than an unreadable one."
-  printf '%s\n' "- Everything from r71 is unchanged: the 2.7.4 base, extension reading modes and ratings, favourites covers, the predictive-back fix. No database or settings change: same package and signature, installs over the old build."
+  printf '%s\n' "kotolite $VER-r73 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r73:"
+  printf '%s\n' "- الترجمة بقت تملأ البالونة: العربي بيترسم بأكبر حجم يناسب المساحة البيضاء جوه البالونة، مش بحجم صغير ثابت. البالونات اللي كان فيها فراغ كبير بقت زي الصورة اللي بعتها."
+  printf '%s\n' "- The text never leaves the bubble: the box only grows while it is still inside the bubble's own colour, and the size is verified line by line, so nothing overflows or gets clipped."
+  printf '%s\n' "- حجم الترجمة (1 إلى 100) بقى هو السقف: 40 زي المعتاد، و100 بيكبر أكتر بكتير جوه البالونات الواسعة. أقل من 40 بيصغّر، والحد الأدنى المقروء لسه مطبّق."
+  printf '%s\n' "- Everything from r72 is unchanged: the illegible band fix, the grouping fix, fewer Korean bubbles. No database or settings change: same package and signature, installs over the old build."
   printf '%s\n' "- A chapter translated before must be deleted and translated again to get this."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r72"
+TAG="kotolite-$VER-r73"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r72.apk" --target devel --title "kotolite $VER-r72" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r73.apk" --target devel --title "kotolite $VER-r73" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
