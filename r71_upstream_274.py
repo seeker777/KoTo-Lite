@@ -66,3 +66,79 @@ for path, token in CHECKS.items():
 with open(GRADLE, 'w', encoding='utf-8') as handle:
     handle.write(gradle)
 print('r71: base is upstream 2.7.4, DB 94, versionCode 1358')
+
+# --- Fallout from the base move: upstream 2.7.x code that references surfaces
+# KoTo Lite does not compile (migration UI, and reader APIs the fork replaced).
+# Same shape as r56's dangling list: remove the reference, keep the behaviour.
+import os as _os
+
+# 1. New upstream reader file for the slider preview. Nothing else calls it once
+#    the fork's reader files are in place, and it uses pipeline APIs that the
+#    fork's ComposeReaderImagePipeline does not have (cachedDisplayUri,
+#    cachedPageFile).
+_ORPHAN = 'app/src/main/kotlin/org/skepsun/kototoro/reader/ui/ReaderSliderPagePreview.kt'
+if _os.path.exists(_ORPHAN):
+    _os.remove(_ORPHAN)
+    print('r71: removed orphan reader preview file')
+
+# 2. History header gained onStatsClick upstream; the fork's HistoryHeader has no
+#    such parameter, so the call site must not pass it.
+_HISTORY = 'app/src/main/kotlin/org/skepsun/kototoro/history/ui/compose/HistoryScreen.kt'
+text = open(_HISTORY, encoding='utf-8').read()
+_LINE = '                    onStatsClick = if (inactive) ({}) else onStatsClick,\n'
+if _LINE in text:
+    text = text.replace(_LINE, '')
+    open(_HISTORY, 'w', encoding='utf-8').write(text)
+    print('r71: history header stats click dropped')
+if 'onStatsClick =' in text:
+    die('history header still passes onStatsClick')
+
+# 3. Migration UI is not compiled in KoTo Lite, so appRouter.openMigration does
+#    not exist. The selection action stays in the menu and only clears/closes.
+_AC = 'app/src/main/kotlin/org/skepsun/kototoro/list/ui/compose/AppContentListRoute.kt'
+text = open(_AC, encoding='utf-8').read()
+_OLD_C = '                                SelectionAction.MIGRATE -> {\n                                    // Favourites selects work and folder keys. Migration looks up stored manga.\n                                    val ids = selectionWorkIds\n                                    coroutineScope.launch {\n                                        val targets = resolveContents(ids).mapTo(linkedSetOf()) { it.id }\n                                        if (targets.isNotEmpty()) appRouter.openMigration(targets.toLongArray())\n                                    }\n                                    if (!glass) updateSelection(emptySet())\n                                }'
+_NEW_C = '                                SelectionAction.MIGRATE -> {\n                                    // KoTo Lite compiles no migration screen: the action only clears the selection.\n                                    if (!glass) updateSelection(emptySet())\n                                }'
+if _OLD_C not in text:
+    die('AppContentListRoute MIGRATE anchor missing')
+text = text.replace(_OLD_C, _NEW_C)
+if 'openMigration' in text:
+    die('AppContentListRoute still calls openMigration')
+open(_AC, 'w', encoding='utf-8').write(text)
+print('r71: list migrate action no longer calls the stripped migration screen')
+
+_MS = 'app/src/main/kotlin/org/skepsun/kototoro/main/ui/compose/MainShellScene.kt'
+text = open(_MS, encoding='utf-8').read()
+_OLD_D = '                                    SelectionAction.MIGRATE -> {\n                                        val targets = selectedModels.storedContentIds()\n                                        if (targets.isNotEmpty()) appRouter.openMigration(targets)\n                                        if (!glassHistory) closeHistorySelection()\n                                    }'
+_NEW_D = '                                    SelectionAction.MIGRATE -> {\n                                        // KoTo Lite compiles no migration screen: the action only closes the selection.\n                                        if (!glassHistory) closeHistorySelection()\n                                    }'
+if _OLD_D not in text:
+    die('MainShellScene MIGRATE anchor missing')
+text = text.replace(_OLD_D, _NEW_D)
+if 'openMigration' in text:
+    die('MainShellScene still calls openMigration')
+open(_MS, 'w', encoding='utf-8').write(text)
+print('r71: history migrate action no longer calls the stripped migration screen')
+
+# 4. AppRouter's duplicate-aware favourite dialog lives in migration.ui, which
+#    KoTo Lite strips; fall back to the category dialog that is compiled in.
+_ROUTER = 'app/src/main/kotlin/org/skepsun/kototoro/core/nav/AppRouter.kt'
+text = open(_ROUTER, encoding='utf-8').read()
+_OLD_R = """                } else {
+                    DuplicateAwareFavoriteDialog(single, dismiss, report)
+                }"""
+_NEW_R = """                } else {
+                    FavoriteCategoryDialogRoute(
+                        manga = mangaList,
+                        feedback = report,
+                        onManageCategories = ::openFavoriteCategories,
+                        onDismiss = dismiss,
+                    )
+                }"""
+if _OLD_R not in text:
+    die('AppRouter duplicate dialog anchor missing')
+text = text.replace(_OLD_R, _NEW_R)
+if 'DuplicateAwareFavoriteDialog' in text:
+    die('AppRouter still references DuplicateAwareFavoriteDialog')
+open(_ROUTER, 'w', encoding='utf-8').write(text)
+print('r71: favourite dialog uses the compiled-in category route')
+
