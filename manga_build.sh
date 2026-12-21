@@ -601,86 +601,27 @@ git commit -q -m "r70 utterance join across bubbles, foreign answers never drawn
 ### keeping the picked cover, the predictive-back pin, and navigation polish.
 ### Reader, OCR and translation files stay KoTo Lite's own. DB stays 94, so
 ### the library carries over with no migration. The split-sentence diagnostics
-### stay unshipped and follow after this build.
+### stay unshipped and follow as r72.
 python3 lite/r71_upstream_274.py
 git add -A
 git commit -q -m "r71 rebuild on upstream 2.7.4"
 
-### r72: the illegible band inside a bubble, and bubbles left Korean. The band is a
-### line drawn at the 7px hard floor because a bubble's lines reached the renderer as
-### separate blocks (grouping's no-line-data branch allowed only 0.18 of the box
-### height). Floor raised to 10.5px so a block that cannot fit is dropped and the
-### original lettering stays whole; grouping allows a 0.55 gap without line data, with
-### a 2.6-line cap; the page trail now records the smallest size drawn and the number
-### of dropped groups. The hybrid fallback for a blank AI answer already existed.
-python3 lite/r72_render_floor_and_grouping.py
+### r80: r71 exactly, plus three things only. Ahmed cancelled everything after
+### r71 ("سيب كل حاجه كانت ف r71 زي ما هي لان دي كانت اخر حاجه الترجمه فيها
+### كانت مظبوطه"), so r72-r79 are NOT invoked here at all: grouping, OCR, the
+### renderer, the legible floor and r71's blurred patch halo are r71's code
+### untouched. Added on top: translation font size 1-100 on Kototoro's own slider
+### card (50 = 1.0, r71's size exactly; scale 0.5 + value/100; r71's min(scale, 1f)
+### containment cap kept, so above 50 the font grows only as far as the bubble
+### allows; a fresh storage key, migrated only from r71's three choices), a Bold
+### on/off switch under it (synthetic bold, in renderStyle), and a navy frame
+### around the selected chapter (2dp row, 3dp grid, no fill). Cache tags render 13
+### / translation 11 so loose r72-r79 pages go through r71's pipeline again;
+### archived CBZ chapters still need deleting and re-translating. versionCode 1369.
+### publish=false: artifact only, nothing public.
+python3 lite/r80_r71_font_bold_selection.py
 git add -A
-git commit -q -m "r72 legible floor and line grouping"
-
-### r72 part two: the translation font size is one slider, 1 to 100, instead of the
-### three choices (0.85/1.0/1.15) whose largest could not reach past the normal one
-### because the renderer clamped its growth target with min(scale, 1f). Scale is now
-### 0.30 at 1 and 2.50 at 100, default 40 (a touch above the old maximum), the old
-### choice migrates on first read, renderStyle carries the number so cached pages
-### re-render, and the 10.5px floor still wins over a very low value.
-python3 lite/r72_font_size.py
-git add -A
-git commit -q -m "r72 translation font size slider 1-100"
-
-### r76 part one: the selected chapter wears a dark navy frame. He pointed at a reader whose
-### selected chapter is outlined in near-black navy and said that is all he wants. The pale
-### primaryContainer fill on the list row and on the grid card goes; a 2dp frame (3dp on the
-### grid card) takes its place, in near-black navy on a light surface and a lighter navy on a
-### dark one, because a near-black line disappears into a dark surface. Nothing else about
-### selection changes.
-python3 lite/r76_selection_outline.py
-git add -A
-git commit -q -m "r76 dark navy frame on the selected chapter"
-
-### r76 part two: bold becomes three levels, and the glyphs get a halo. خفيف leaves the text
-### exactly as r72 drew it, متوسط is the platform's synthetic bold (what the switch's on gave,
-### and where an existing on migrates), قوي adds a stroke of 4.5% of the text size in
-### FILL_AND_STROKE so only the outline thickens. The halo is a zero-offset shadow in the
-### sampled patch colour, radius 10% of the text size: a shadow is painted behind the glyph,
-### so the letter keeps its weight and a thin Arabic stroke is never closed up at small sizes.
-### The level is stored in translate_bold_level and carried in renderStyle().
-python3 lite/r76_bold_levels.py
-git add -A
-git commit -q -m "r76 bold levels and a halo on the glyphs"
-
-### r77: one bubble is one group again. r72's 2.6-line cap refused a merge whenever the group
-### stood taller than 2.6 lines, even when the next box sat a normal line gap directly under
-### the group's last line -- so a bubble came back as two groups: its first line fitted on its
-### own at a smaller size, with its own rectangular patch high in a round bubble and the
-### original lettering showing in the strip between the two patches. The cap now applies only
-### past a normal line gap, which is where a second stacked bubble actually sits. The patch,
-### the legible floor, the halo and the bold levels are untouched.
-python3 lite/r77_group_cap.py
-git add -A
-git commit -q -m "r77 one bubble is one group again"
-
-### r78: the patch stops glowing outside the bubble. The r48 patch was drawn twice: a
-### blurred pass (BlurMaskFilter NORMAL, radius 0.9 * pad) under an opaque core. NORMAL
-### blur spreads the fill past the rect's own edge, so white melted out past the oval
-### border onto dark backgrounds -- the shape Ahmed circled. The blurred pass goes
-### entirely; the exact opaque core stays (same bounds, radius, sampled fill), drawn
-### once and crisp, so cover over the original lettering does not shrink. Grouping,
-### floor, font size, bold levels, the text halo and selection are untouched. No
-### bubble-outline detection exists in the active chain, so the patch is still a
-### rounded rect, not clipped to the oval. RENDER_VERSION 11 redraws loose pages;
-### archived CBZ chapters still need deleting and re-translating.
-python3 lite/r78_crisp_patch_edge.py
-git add -A
-git commit -q -m "r78 crisp patch edge, no glow outside the bubble"
-
-### r79: the patch takes the bubble's shape (Ahmed: an oval balloon must get an
-### oval, a rectangle stays a rectangle). Pre-r72 comfortable cap restored, cheap
-### fill-colour shape detection with rectangular fallback, oval patch with
-### per-line ellipse-chord indents, and the bubble itself grows a little (bounded
-### +35%, fenced by neighbours) when he enlarges the font. RENDER_VERSION 12.
-python3 lite/r79_bubble_shape.py
-git add -A
-git commit -q -m "r79 bubble shape matched, text inside the oval"
+git commit -q -m "r80 r71 exactly plus font size 1-100, bold switch, navy selection frame"
 
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
@@ -731,12 +672,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r79.apk"
+cp "$APK" "/tmp/kotolite-$VER-r80.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r79.apk"
-  sha256sum "/tmp/kotolite-$VER-r79.apk"
+  ls -l "/tmp/kotolite-$VER-r80.apk"
+  sha256sum "/tmp/kotolite-$VER-r80.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -748,20 +689,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r79 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r79:" ""
-  printf '%s
-' "- البلونة الدايرة بقت دايرة والمستطيل فضل مستطيل، والسطور على شكل الدايرة: قصيرة فوق وتحت وواسعة في النص، والكلام مش بيطلع براها. لما تكبر الخط البلونة تكبر معاه شوية بحد معقول."
-  printf '%s
-' "- الترجمة والتجميع وباقي الإعدادات زي r78."
+  printf '%s\n' "kotolite $VER-r80" ""
+  printf '%s\n' "What changed in r80:"
+  printf '%s\n' "- رجعنا ل r71 بالظبط في الترجمة والتجميع وشكل البلونة، وكل اللي بعدها اتلغى."
+  printf '%s\n' "- حجم خط الترجمة من 1 ل 100، و50 هو حجم r71 الأصلي، وفوقه الخط يكبر على قد ما البلونة تستحمل."
+  printf '%s\n' "- اختيار خط عريض (Bold) تشغيل أو إيقاف، والفصل المختار حواليه إطار كحلي."
   printf '%s\n' "- الفصول المحفوظة قبل كده لازم تتمسح وتترجم تاني عشان تشوف الفرق."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r79"
+TAG="kotolite-$VER-r80"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r79.apk" --target devel --title "kotolite $VER-r79" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r80.apk" --target devel --title "kotolite $VER-r80" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
