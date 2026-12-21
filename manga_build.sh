@@ -673,6 +673,15 @@ python3 lite/r78_crisp_patch_edge.py
 git add -A
 git commit -q -m "r78 crisp patch edge, no glow outside the bubble"
 
+### r79: the patch takes the bubble's shape (Ahmed: an oval balloon must get an
+### oval, a rectangle stays a rectangle). Pre-r72 comfortable cap restored, cheap
+### fill-colour shape detection with rectangular fallback, oval patch with
+### per-line ellipse-chord indents, and the bubble itself grows a little (bounded
+### +35%, fenced by neighbours) when he enlarges the font. RENDER_VERSION 12.
+python3 lite/r79_bubble_shape.py
+git add -A
+git commit -q -m "r79 bubble shape matched, text inside the oval"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -722,12 +731,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r78.apk"
+cp "$APK" "/tmp/kotolite-$VER-r79.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r78.apk"
-  sha256sum "/tmp/kotolite-$VER-r78.apk"
+  ls -l "/tmp/kotolite-$VER-r79.apk"
+  sha256sum "/tmp/kotolite-$VER-r79.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -739,18 +748,20 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r78 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r78:" ""
-  printf '%s\n' "- الخلفية البيضا مبقتش تسيح بره البلونة: شيلنا طبقة التمويه (البلور) اللي كانت بتنشر الأبيض بره حدود البلونة على الخلفيات الغامقة، وبقت الخلفية حافة نظيفة وحادة بنفس المقاس واللون اللي كانوا بيغطوا الكلام الأصلي."
-  printf '%s\n' "- كل حاجة تانية زي r77: التجميع، مقاس الخط، مستويات الخط العريض، والهالة حوالين الحروف. الخلفية لسه مستطيل مدوّر الزوايا مش مرسومة على شكل البلونة نفسها."
+  printf '%s\n' "kotolite $VER-r79 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r79:" ""
+  printf '%s
+' "- البلونة الدايرة بقت دايرة والمستطيل فضل مستطيل، والسطور على شكل الدايرة: قصيرة فوق وتحت وواسعة في النص، والكلام مش بيطلع براها. لما تكبر الخط البلونة تكبر معاه شوية بحد معقول."
+  printf '%s
+' "- الترجمة والتجميع وباقي الإعدادات زي r78."
   printf '%s\n' "- الفصول المحفوظة قبل كده لازم تتمسح وتترجم تاني عشان تشوف الفرق."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r78"
+TAG="kotolite-$VER-r79"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r78.apk" --target devel --title "kotolite $VER-r78" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r79.apk" --target devel --title "kotolite $VER-r79" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
