@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KoTo Lite r74 (part two): a bold switch for the translated text.
+"""KoTo Lite r75: a bold switch for the translated text, and nothing else.
 
 Ahmed, 2026-12-21: "تقدر تضيف اوبشن جنب اوبشن الخطوط وحجمها اني اقدر اخلي الخط bold او لا؟"
 
@@ -22,10 +22,11 @@ RUNNER = 'app/src/main/kotlin/org/skepsun/kototoro/reader/mangatranslate/Transla
 RENDERER = 'app/src/main/kotlin/org/skepsun/kototoro/reader/mangatranslate/TranslateRenderer.kt'
 ACTIVITY = 'app/src/main/kotlin/org/skepsun/kototoro/reader/mangatranslate/TranslateSettingsActivity.kt'
 DRAWABLE = 'app/src/main/res/drawable/ic_format_bold.xml'
+GRADLE = 'app/build.gradle'
 
 
 def die(message):
-    print('r74bold: ' + message)
+    print('r75bold: ' + message)
     sys.exit(1)
 
 
@@ -86,10 +87,10 @@ rep(RENDERER,
 
 rep(RENDERER,
     '''            val item = layoutBlock(
-                source, group.text, group.rect, pad, typeface, scale, fillColor,
+                group.text, group.rect, pad, typeface, scale, fillColor,
                 groups.filter { it !== group }.map { it.rect },''',
     '''            val item = layoutBlock(
-                source, group.text, group.rect, pad, typeface, scale, fillColor, bold,
+                group.text, group.rect, pad, typeface, scale, fillColor, bold,
                 groups.filter { it !== group }.map { it.rect },''')
 
 rep(RENDERER,
@@ -109,7 +110,7 @@ rep(RENDERER,
         }''',
     '''            this.typeface = typeface
             isSubpixelText = true
-            // r74: synthetic bold. The platform thickens whatever face is in use, so a font
+            // r75: synthetic bold. The platform thickens whatever face is in use, so a font
             // without a bold face (his, and all the bundled ones) still draws bold, and the
             // measurement and the drawing share this paint.
             isFakeBoldText = bold
@@ -185,6 +186,12 @@ rep(ACTIVITY,
     '                    fontWeight = if (bold) androidx.compose.ui.text.font.FontWeight.Bold\n'
     '                    else androidx.compose.ui.text.font.FontWeight.Normal,')
 
+# --- version ---------------------------------------------------------------
+gradle = read(GRADLE)
+if gradle.count('\t\tversionCode = 1360') != 1:
+    die('expected versionCode 1360 from the r72 build')
+write(GRADLE, gradle.replace('\t\tversionCode = 1360', '\t\tversionCode = 1364'))
+
 # --- the icon -------------------------------------------------------------
 write(DRAWABLE,
       '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
@@ -210,4 +217,4 @@ if read(RUNNER).count('TranslateSettings.isBold(context)') != 3:
 if 'خط عريض' not in read(ACTIVITY):
     die('the switch is missing from the settings screen')
 
-print('r74bold: bold switch beside the size slider, synthetic bold in the renderer, style key carries it')
+print('r75bold: bold switch beside the size slider, synthetic bold in the renderer, style key carries it')

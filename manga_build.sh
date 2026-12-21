@@ -627,29 +627,16 @@ python3 lite/r72_font_size.py
 git add -A
 git commit -q -m "r72 translation font size slider 1-100"
 
-### r74: the text stays inside its container, and the container grows to hold it. r73
-### grew the box with a scan line and picked a size that filled the space; on a white page
-### the scan could not stop at a thin outline, so the Arabic walked onto the margin, and a
-### size chosen to fill is not what Ahmed asked for. Now the size is the slider's (r72's
-### rule read against the block's own box), the container is measured from the page (a fill
-### of the connected container colour from inside the block, each side read as a band of
-### pixels), and the box grows in fine steps only as far as the text needs, capped at the
-### measured container plus 8% and by the page and the neighbours. A square box keeps square
-### corners, a round bubble stays round. The chosen layout is checked against that area
-### before anything is drawn, and the text only shrinks when it cannot fit the area at all.
-python3 lite/r74_contain.py
+### r75: a bold switch for the translated text, and nothing else. He asked for one beside
+### the font and size options, and he rejected the container growth, so the renderer keeps
+### r72's placement exactly: the only change to it is the bold flag. isFakeBoldText is the
+### platform's synthetic bold, so it thickens whatever face is in use -- the bundled fonts,
+### the system font and an imported font all have no real bold face. renderStyle() carries
+### the flag, so toggling it re-renders cached pages instead of serving the old ones, and
+### the font preview follows it.
+python3 lite/r75_bold.py
 git add -A
-git commit -q -m "r74 translation stays inside the bubble"
-
-### r74 part two: a bold switch for the translated text. He asked for one beside the font
-### and size options. The renderer sets isFakeBoldText, which is the platform's synthetic
-### bold, so it thickens whatever face is in use -- the bundled fonts, the system font and
-### an imported font all have no real bold face. renderStyle() carries the flag, so
-### toggling it re-renders cached pages instead of serving the old ones, and the font
-### preview follows it.
-python3 lite/r74_bold.py
-git add -A
-git commit -q -m "r74 bold switch for the translation"
+git commit -q -m "r75 bold switch for the translation"
 
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
@@ -700,12 +687,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r74.apk"
+cp "$APK" "/tmp/kotolite-$VER-r75.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r74.apk"
-  sha256sum "/tmp/kotolite-$VER-r74.apk"
+  ls -l "/tmp/kotolite-$VER-r75.apk"
+  sha256sum "/tmp/kotolite-$VER-r75.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -717,19 +704,19 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r74 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r74:"
-  printf '%s\n' "- الترجمة بقت جوه البالونة: العربي مابقاش يطلع على الهامش الأبيض برة الخط. المساحة اللي النص بيكبر فيها بقت بتتقاس من البالونة نفسها (تعبئة للون البالونة المتصل من جوه البلوك، والحدود بتتقري بشريط مش خط واحد)، والسقف بقى 1.5x بدل 2.2x، وفيه فحص أخير قبل الرسم إن النص جوه المنطقة، والنص بيقف قبل الخط بهامش صغير."
-  printf '%s\n' "- The text no longer leaves the bubble on a white page: the growth area is measured from the bubble itself, a fill of the connected bubble colour from inside the block, with each side read as a band of pixels instead of one line; the cap is 1.5x instead of 2.2x, a final check keeps the chosen layout inside that area, and the text stops just short of the outline."
-  printf '%s\n' "- Everything from r72 is unchanged: the حجم الترجمة slider, the legible floor, the grouping fix, the 2.7.4 base. No database or settings change: same package and signature, installs over the old build."
-  printf '%s\n' "- A chapter translated before must be deleted and translated again to get this."
+  printf '%s\n' "kotolite $VER-r75 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r75:"
+  printf '%s\n' "- جديد: سويتش خط عريض تحت حجم الترجمة، يخلي الترجمة تتكتب بخط عريض. شغال مع أي خط تختاره، حتى لو الخط ملهوش نسخة عريضة، ومتذكر اختيارك."
+  printf '%s\n' "- New: a خط عريض switch under حجم الترجمة. It draws the translation bold, works with any font you pick (none of them carry a bold face, so it uses the platform synthetic bold), and the choice is remembered."
+  printf '%s\n' "- Everything from r72 is unchanged: the bubbles, the text placement, the حجم الترجمة slider, the legible floor, the grouping fix. No database or settings change: same package and signature, installs over the old build."
+  printf '%s\n' "- A chapter translated before must be deleted and translated again to get the bold text."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r74"
+TAG="kotolite-$VER-r75"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r74.apk" --target devel --title "kotolite $VER-r74" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r75.apk" --target devel --title "kotolite $VER-r75" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
