@@ -627,16 +627,26 @@ python3 lite/r72_font_size.py
 git add -A
 git commit -q -m "r72 translation font size slider 1-100"
 
-### r75: a bold switch for the translated text, and nothing else. He asked for one beside
-### the font and size options, and he rejected the container growth, so the renderer keeps
-### r72's placement exactly: the only change to it is the bold flag. isFakeBoldText is the
-### platform's synthetic bold, so it thickens whatever face is in use -- the bundled fonts,
-### the system font and an imported font all have no real bold face. renderStyle() carries
-### the flag, so toggling it re-renders cached pages instead of serving the old ones, and
-### the font preview follows it.
-python3 lite/r75_bold.py
+### r76 part one: the selected chapter wears a dark navy frame. He pointed at a reader whose
+### selected chapter is outlined in near-black navy and said that is all he wants. The pale
+### primaryContainer fill on the list row and on the grid card goes; a 2dp frame (3dp on the
+### grid card) takes its place, in near-black navy on a light surface and a lighter navy on a
+### dark one, because a near-black line disappears into a dark surface. Nothing else about
+### selection changes.
+python3 lite/r76_selection_outline.py
 git add -A
-git commit -q -m "r75 bold switch for the translation"
+git commit -q -m "r76 dark navy frame on the selected chapter"
+
+### r76 part two: bold becomes three levels, and the glyphs get a halo. خفيف leaves the text
+### exactly as r72 drew it, متوسط is the platform's synthetic bold (what the switch's on gave,
+### and where an existing on migrates), قوي adds a stroke of 4.5% of the text size in
+### FILL_AND_STROKE so only the outline thickens. The halo is a zero-offset shadow in the
+### sampled patch colour, radius 10% of the text size: a shadow is painted behind the glyph,
+### so the letter keeps its weight and a thin Arabic stroke is never closed up at small sizes.
+### The level is stored in translate_bold_level and carried in renderStyle().
+python3 lite/r76_bold_levels.py
+git add -A
+git commit -q -m "r76 bold levels and a halo on the glyphs"
 
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
@@ -687,12 +697,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r75.apk"
+cp "$APK" "/tmp/kotolite-$VER-r76.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r75.apk"
-  sha256sum "/tmp/kotolite-$VER-r75.apk"
+  ls -l "/tmp/kotolite-$VER-r76.apk"
+  sha256sum "/tmp/kotolite-$VER-r76.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -704,19 +714,20 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r75 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r75:"
-  printf '%s\n' "- جديد: سويتش خط عريض تحت حجم الترجمة، يخلي الترجمة تتكتب بخط عريض. شغال مع أي خط تختاره، حتى لو الخط ملهوش نسخة عريضة، ومتذكر اختيارك."
-  printf '%s\n' "- New: a خط عريض switch under حجم الترجمة. It draws the translation bold, works with any font you pick (none of them carry a bold face, so it uses the platform synthetic bold), and the choice is remembered."
-  printf '%s\n' "- Everything from r72 is unchanged: the bubbles, the text placement, the حجم الترجمة slider, the legible floor, the grouping fix. No database or settings change: same package and signature, installs over the old build."
-  printf '%s\n' "- A chapter translated before must be deleted and translated again to get the bold text."
+  printf '%s\n' "kotolite $VER-r76 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r76:"
+  printf '%s\n' "- الفصل اللي بتختاره بقى حواليه إطار كحلي غامق (قريب من الأسود) بدل التلوين الفاتح، في القايمة وفي الشبكة. الإطار بيبان في الوضع الليلي بلون كحلي أفتح شوية عشان ميلغيش في الخلفية الغامقة."
+  printf '%s\n' "- خط عريض بقى ٣ مستويات: خفيف (زي r72 بالظبط)، متوسط، وقوي. اللي كان السويتش عنده شغال بيتحول لمتوسط لوحده."
+  printf '%s\n' "- الترجمة بقى حوالين حروفها هالة بلون البالونة، فبتفضل مقروءة على رسم مزحوم أو غامق، وبتختفي على البالونة نفسها."
+  printf '%s\n' "- Everything else is r72: the bubbles, the text placement, the size slider, the legible floor. No database or settings change: same package and signature, installs over the old build."
+  printf '%s\n' "- A chapter translated before must be deleted and translated again to get the new frame, weights or halo."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r75"
+TAG="kotolite-$VER-r76"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r75.apk" --target devel --title "kotolite $VER-r75" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r76.apk" --target devel --title "kotolite $VER-r76" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
