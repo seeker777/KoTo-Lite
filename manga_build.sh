@@ -648,6 +648,17 @@ python3 lite/r76_bold_levels.py
 git add -A
 git commit -q -m "r76 bold levels and a halo on the glyphs"
 
+### r77: one bubble is one group again. r72's 2.6-line cap refused a merge whenever the group
+### stood taller than 2.6 lines, even when the next box sat a normal line gap directly under
+### the group's last line -- so a bubble came back as two groups: its first line fitted on its
+### own at a smaller size, with its own rectangular patch high in a round bubble and the
+### original lettering showing in the strip between the two patches. The cap now applies only
+### past a normal line gap, which is where a second stacked bubble actually sits. The patch,
+### the legible floor, the halo and the bold levels are untouched.
+python3 lite/r77_group_cap.py
+git add -A
+git commit -q -m "r77 one bubble is one group again"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -697,12 +708,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r76.apk"
+cp "$APK" "/tmp/kotolite-$VER-r77.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r76.apk"
-  sha256sum "/tmp/kotolite-$VER-r76.apk"
+  ls -l "/tmp/kotolite-$VER-r77.apk"
+  sha256sum "/tmp/kotolite-$VER-r77.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -714,20 +725,18 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r76 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r76:"
-  printf '%s\n' "- الفصل اللي بتختاره بقى حواليه إطار كحلي غامق (قريب من الأسود) بدل التلوين الفاتح، في القايمة وفي الشبكة. الإطار بيبان في الوضع الليلي بلون كحلي أفتح شوية عشان ميلغيش في الخلفية الغامقة."
-  printf '%s\n' "- خط عريض بقى ٣ مستويات: خفيف (زي r72 بالظبط)، متوسط، وقوي. اللي كان السويتش عنده شغال بيتحول لمتوسط لوحده."
-  printf '%s\n' "- الترجمة بقى حوالين حروفها هالة بلون البالونة، فبتفضل مقروءة على رسم مزحوم أو غامق، وبتختفي على البالونة نفسها."
-  printf '%s\n' "- Everything else is r72: the bubbles, the text placement, the size slider, the legible floor. No database or settings change: same package and signature, installs over the old build."
-  printf '%s\n' "- A chapter translated before must be deleted and translated again to get the new frame, weights or halo."
+  printf '%s\n' "kotolite $VER-r77 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r77:" ""
+  printf '%s\n' "- البلونة رجعت مجموعة واحدة زي r72: السطر الأول مكانش بيتجمع مع باقي البالونة فكان بيتحط لوحده بمقاس أصغر وبخلفية بيضا مستطيلة باينة في بالونة مدورة، والكوري الأصلي كان بيبان بين الخلفيتين."
+  printf '%s\n' "- كل حاجة تانية زي r76: الإطار الكحلي، مستويات الخط العريض، والهالة. مفيش تغيير في البيانات أو الإعدادات: نفس الباكدج ونفس التوقيع."
+  printf '%s\n' "- الصفحة اللي اترجمت قبل كده لازم تمسحها وتترجمها تاني عشان تشوف الفرق."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r76"
+TAG="kotolite-$VER-r77"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r76.apk" --target devel --title "kotolite $VER-r76" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r77.apk" --target devel --title "kotolite $VER-r77" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
