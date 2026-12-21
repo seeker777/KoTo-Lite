@@ -659,6 +659,20 @@ python3 lite/r77_group_cap.py
 git add -A
 git commit -q -m "r77 one bubble is one group again"
 
+### r78: the patch stops glowing outside the bubble. The r48 patch was drawn twice: a
+### blurred pass (BlurMaskFilter NORMAL, radius 0.9 * pad) under an opaque core. NORMAL
+### blur spreads the fill past the rect's own edge, so white melted out past the oval
+### border onto dark backgrounds -- the shape Ahmed circled. The blurred pass goes
+### entirely; the exact opaque core stays (same bounds, radius, sampled fill), drawn
+### once and crisp, so cover over the original lettering does not shrink. Grouping,
+### floor, font size, bold levels, the text halo and selection are untouched. No
+### bubble-outline detection exists in the active chain, so the patch is still a
+### rounded rect, not clipped to the oval. RENDER_VERSION 11 redraws loose pages;
+### archived CBZ chapters still need deleting and re-translating.
+python3 lite/r78_crisp_patch_edge.py
+git add -A
+git commit -q -m "r78 crisp patch edge, no glow outside the bubble"
+
 ### Keep only Arabic and English resources
 cat > /tmp/loc.py <<'PYEOF'
 import re
@@ -708,12 +722,12 @@ fi
 ### The APK file name must carry the r number (Ahmed), matching the release tag below.
 APK=$(ls app/build/outputs/apk/benchmark/*arm64-v8a*.apk | head -1)
 VER=$(grep -oP "versionName = '\K[^']+" app/build.gradle | head -1)
-cp "$APK" "/tmp/kotolite-$VER-r77.apk"
+cp "$APK" "/tmp/kotolite-$VER-r78.apk"
 {
   echo "### apk"
   echo '```'
-  ls -l "/tmp/kotolite-$VER-r77.apk"
-  sha256sum "/tmp/kotolite-$VER-r77.apk"
+  ls -l "/tmp/kotolite-$VER-r78.apk"
+  sha256sum "/tmp/kotolite-$VER-r78.apk"
   echo '```'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
@@ -725,18 +739,18 @@ fi
 ### Publish
 ### Release notes describe ONLY the current version's changes (Ahmed: no accumulated history).
 {
-  printf '%s\n' "kotolite $VER-r77 (based on Kototoro $VER, manga/manhwa-only build)" ""
-  printf '%s\n' "What changed in r77:" ""
-  printf '%s\n' "- البلونة رجعت مجموعة واحدة زي r72: السطر الأول مكانش بيتجمع مع باقي البالونة فكان بيتحط لوحده بمقاس أصغر وبخلفية بيضا مستطيلة باينة في بالونة مدورة، والكوري الأصلي كان بيبان بين الخلفيتين."
-  printf '%s\n' "- كل حاجة تانية زي r76: الإطار الكحلي، مستويات الخط العريض، والهالة. مفيش تغيير في البيانات أو الإعدادات: نفس الباكدج ونفس التوقيع."
-  printf '%s\n' "- الصفحة اللي اترجمت قبل كده لازم تمسحها وتترجمها تاني عشان تشوف الفرق."
+  printf '%s\n' "kotolite $VER-r78 (based on Kototoro $VER, manga/manhwa-only build)" ""
+  printf '%s\n' "What changed in r78:" ""
+  printf '%s\n' "- الخلفية البيضا مبقتش تسيح بره البلونة: شيلنا طبقة التمويه (البلور) اللي كانت بتنشر الأبيض بره حدود البلونة على الخلفيات الغامقة، وبقت الخلفية حافة نظيفة وحادة بنفس المقاس واللون اللي كانوا بيغطوا الكلام الأصلي."
+  printf '%s\n' "- كل حاجة تانية زي r77: التجميع، مقاس الخط، مستويات الخط العريض، والهالة حوالين الحروف. الخلفية لسه مستطيل مدوّر الزوايا مش مرسومة على شكل البلونة نفسها."
+  printf '%s\n' "- الفصول المحفوظة قبل كده لازم تتمسح وتترجم تاني عشان تشوف الفرق."
 } > /tmp/notes.txt
-TAG="kotolite-$VER-r77"
+TAG="kotolite-$VER-r78"
 gh release delete "$TAG" --yes -R "$GITHUB_REPOSITORY" 2>/dev/null || true
 gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
 ok=0
 for i in 1 2 3 4 5; do
-  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r77.apk" --target devel --title "kotolite $VER-r77" --notes-file /tmp/notes.txt; then ok=1; break; fi
+  if gh release create -R "$GITHUB_REPOSITORY" "$TAG" "/tmp/kotolite-$VER-r78.apk" --target devel --title "kotolite $VER-r78" --notes-file /tmp/notes.txt; then ok=1; break; fi
   echo "release create attempt $i failed, retrying in 20s"
   sleep 20
 done
