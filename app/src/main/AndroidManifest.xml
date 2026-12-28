@@ -519,11 +519,6 @@
 			android:foregroundServiceType="dataSync"
 			android:label="@string/periodic_backups" />
 		<service
-			android:name="org.skepsun.kototoro.reader.mangatranslate.TranslateService"
-			android:exported="false"
-			android:foregroundServiceType="dataSync"
-			android:label="@string/translate_chapter" />
-		<service
 			android:name="org.skepsun.kototoro.alternatives.ui.AutoFixService"
 			android:foregroundServiceType="dataSync"
 			android:label="@string/fixing_manga" />
