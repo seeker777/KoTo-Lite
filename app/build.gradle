@@ -160,7 +160,7 @@ android {
 			initWith release
 			buildConfigField 'boolean', 'LAN_SYNC_AVAILABLE', 'false'
 			applicationIdSuffix = '.lite'
-			signingConfig = signingConfigs.release
+			signingConfig = null
 			matchingFallbacks = ['release']
 		}
 		nightly {
