@@ -353,8 +353,6 @@ data class AniListDetailsSyncFeedback(
 @HiltViewModel
 class DetailsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val translatePageLoader: org.skepsun.kototoro.reader.domain.PageLoader,
-    private val translateChaptersLoader: org.skepsun.kototoro.reader.domain.ChaptersLoader,
     private val historyRepository: HistoryRepository,
     private val readingRecordRepository: ReadingRecordRepository,
     bookmarksRepository: BookmarksRepository,
@@ -736,26 +734,6 @@ class DetailsViewModel @Inject constructor(
         val remoteId: Long,
         val url: String? = null,
     )
-
-    override fun translateChapters(chapterIds: Collection<Long>) {
-        val details = mangaDetails.value ?: return
-        val ids = chapterIds.toList()
-        if (ids.isEmpty()) return
-        val ordered = details.allChapters.filter { it.id in ids }.map { it.id }
-        if (ordered.isEmpty()) return
-        viewModelScope.launch {
-            translateChaptersLoader.init(details)
-            for (chapterId in ordered) {
-                if (org.skepsun.kototoro.reader.mangatranslate.ChapterTranslationStatus.isDone(chapterId)) continue
-                val loaded = runCatching { translateChaptersLoader.loadSingleChapter(chapterId) }.getOrDefault(false)
-                if (!loaded) continue
-                val pages = translateChaptersLoader.getPages(chapterId)
-                if (pages.isEmpty()) continue
-                org.skepsun.kototoro.reader.mangatranslate.TranslateRunner
-                    .translateChapterPages(context, translatePageLoader, chapterId, pages)
-            }
-        }
-    }
 
     private fun String?.normalizedImageUrl(): String? {
         val normalized = this?.trim()?.takeIf { it.isNotBlank() } ?: return null
