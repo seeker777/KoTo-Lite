@@ -1,0 +1,63 @@
+// Cloudstream on the Windows host: loads `.cs3` plugins (their `classes.dex` converted to class files) against the
+// official Cloudstream library and the Android compatibility runtime Mihon extensions use, and serves their providers
+// through the portable :core-source protocol with the catalog shared with Android (:cloudstream-shared).
+
+plugins {
+	id 'org.jetbrains.kotlin.jvm'
+	id 'org.jetbrains.kotlin.plugin.serialization'
+}
+
+kotlin {
+	compilerOptions {
+		jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+		freeCompilerArgs.addAll('-opt-in=org.skepsun.kototoro.parsers.InternalParsersApi')
+	}
+}
+
+// Android classes (Context, SharedPreferences, Log, ...) come from the caller-supplied compatibility runtime, as for
+// :mihon-desktop-compat; plugins and the host shims link against the same classes at runtime.
+def compatibilityRoot = providers.gradleProperty('mihonCompatibilityDirectory').map { rootProject.file(it) }.getOrNull()
+def compatibilityApi = compatibilityRoot == null ? files() :
+	files(new File(compatibilityRoot, 'AndroidCompat-1.0.jar'), new File(compatibilityRoot, 'android-jar-1.0.0.jar'))
+// Without the directory the shims fail with unresolved `android.*`; check (and pin) it first, as that module does.
+tasks.named('compileKotlin') { dependsOn ':mihon-desktop-compat:verifyMihonCompatibility' }
+tasks.named('compileJava') { dependsOn ':mihon-desktop-compat:verifyMihonCompatibility' }
+// The supplied compatibility runtime is Java 21 bytecode; the shims' javac uses the same toolchain that module uses.
+ext.cloudstreamCompatibilityApi = compatibilityApi
+ext.cloudstreamJavaVersion = providers.gradleProperty('mihonCompatibilityJavaVersion').map { it.toInteger() }.getOrElse(21)
+// Sources, shims, the official library, plugin runtime dependencies and the fixture plugin, shared with :cloudstream-ios.
+apply from: 'cloudstream-host.gradle'
+
+dependencies {
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.8.2'
+	testImplementation libs.okhttp.mockwebserver
+	testCompileOnly compatibilityApi
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.8.2'
+	testRuntimeOnly project(path: ':mihon-desktop-compat', configuration: 'suppliedCompatibilityRuntime')
+	testImplementation project(':mihon-desktop-compat')
+}
+
+// AndroidCompat needs Java 21+ at runtime (the module's own bytecode stays Java 11).
+def compatibilityLauncher = javaToolchains.launcherFor {
+	languageVersion = JavaLanguageVersion.of(providers.gradleProperty('mihonCompatibilityJavaVersion').map { it.toInteger() }.getOrElse(21))
+}
+
+tasks.withType(Test).configureEach {
+	useJUnitPlatform()
+	javaLauncher = compatibilityLauncher
+	// The desktop app runs on the JVM's default heap (a quarter of the memory); converting large plugins with dex2jar
+	// needs more than Gradle's 512 MB test default.
+	maxHeapSize = '2g'
+	dependsOn 'fixtureCs3'
+	systemProperty 'kototoro.cloudstream.fixture.cs3', cloudstreamFixtureCs3.get().asFile.absolutePath
+	// Optional real plugins (not committed): a directory of `.cs3` files, e.g. from the official repository.
+	providers.gradleProperty('cloudstreamPlugins').orNull?.with { systemProperty 'kototoro.cloudstream.real', it }
+	if (providers.gradleProperty('cloudstreamOnline').isPresent()) systemProperty 'kototoro.cloudstream.online', 'true'
+	// The platform browser for WebViewResolver: the bridge :mihon-desktop-compat builds for this OS (macOS compiles it
+	// here; Windows needs the WebView2 SDK), passed only when it exists so the other tests run without one.
+	def compat = project(':mihon-desktop-compat')
+	def macOs = System.getProperty('os.name', '').startsWith('Mac')
+	def bridge = compat.layout.buildDirectory.file(macOs ? 'bridge/kototoro-webview-bridge' : 'bridge/kototoro-webview-bridge.exe')
+	if (macOs) dependsOn ':mihon-desktop-compat:compileMacosWebViewBridge'
+	doFirst { if (bridge.get().asFile.isFile()) systemProperty 'kototoro.compat.bridge.exe', bridge.get().asFile.absolutePath }
+}

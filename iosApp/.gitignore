@@ -1,0 +1,6 @@
+/build/
+xcuserdata/
+*.xcuserstate
+!/Scripts/embed-jvm-resources.sh
+!/Scripts/fetch-onnxruntime.sh
+!/Scripts/build-llama.sh

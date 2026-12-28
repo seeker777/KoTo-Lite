@@ -1,0 +1,339 @@
+package org.skepsun.kototoro.backups.ui.periodical
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import androidx.documentfile.provider.DocumentFile
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.skepsun.kototoro.R
+import org.skepsun.kototoro.backups.data.BackupRepository
+import org.skepsun.kototoro.backups.domain.BackupPayloadGuard
+import org.skepsun.kototoro.backups.domain.BackupWebDavUploadCoordinator
+import org.skepsun.kototoro.backups.domain.BackupUtils
+import org.skepsun.kototoro.backups.domain.ExternalBackupStorage
+import org.skepsun.kototoro.backups.data.model.BackupEdition
+import org.skepsun.kototoro.backups.domain.CrossEditionRestore
+import org.skepsun.kototoro.backups.domain.edition
+import org.skepsun.kototoro.backups.domain.ownRemoteNamespace
+import org.skepsun.kototoro.backups.ui.webdav.WebDavManualRestore
+import org.skepsun.kototoro.core.prefs.AppSettings
+import org.skepsun.kototoro.core.ui.BaseViewModel
+import org.skepsun.kototoro.core.ui.util.ReversibleAction
+import org.skepsun.kototoro.core.util.ext.MutableEventFlow
+import org.skepsun.kototoro.core.util.ext.call
+import org.skepsun.kototoro.core.util.ext.resolveFile
+import org.skepsun.kototoro.sync.google.data.GoogleDriveSyncSettings
+import org.skepsun.kototoro.sync.google.work.GoogleDriveSyncWorker
+import java.util.Date
+import java.io.File
+import javax.inject.Inject
+
+data class WebDavRemoteBackupState(
+    val file: BackupFileInfo,
+    val restoreStatus: WebDavRemoteBackupRestoreStatus = WebDavRemoteBackupRestoreStatus.UNKNOWN,
+    /** As the file name says until the archive itself has been inspected. */
+    val edition: BackupEdition = file.namespace.edition,
+) {
+    /** Such a backup can only be merged, and without its settings. */
+    val isFromOtherEdition: Boolean
+        get() = CrossEditionRestore.isForeign(edition)
+}
+
+enum class WebDavRemoteBackupRestoreStatus {
+    UNKNOWN,
+    RESTORABLE,
+    UNRESTORABLE,
+}
+
+enum class ManualWebDavRestoreMode {
+    SNAPSHOT_REPLACE,
+    MERGE,
+}
+
+@HiltViewModel
+class PeriodicalBackupSettingsViewModel @Inject constructor(
+    private val settings: AppSettings,
+    private val telegramUploader: TelegramBackupUploader,
+    private val webDavUploader: WebDavBackupUploader,
+    private val backupWebDavUploadCoordinator: BackupWebDavUploadCoordinator,
+    private val webDavManualRestore: WebDavManualRestore,
+    private val backupStorage: ExternalBackupStorage,
+    private val repository: org.skepsun.kototoro.backups.data.BackupRepository,
+    private val googleDriveSyncSettings: GoogleDriveSyncSettings,
+    private val googleDriveSyncScheduler: GoogleDriveSyncWorker.Scheduler,
+    @ApplicationContext private val appContext: Context,
+) : BaseViewModel() {
+
+    companion object {
+        private const val TAG = "PeriodicalBackupVM"
+    }
+
+    val isTelegramAvailable
+        get() = telegramUploader.isAvailable
+
+    val lastBackupDate = MutableStateFlow<Date?>(null)
+    val backupsDirectory = MutableStateFlow<String?>("")
+    val isTelegramCheckLoading = MutableStateFlow(false)
+    val isWebDavCheckLoading = MutableStateFlow(false)
+    val webDavUploadBusyMessageRes = MutableStateFlow<Int?>(null)
+    val webDavRestoreBusyMessageRes = MutableStateFlow<Int?>(null)
+    val webDavRemoteBackups = MutableStateFlow<List<WebDavRemoteBackupState>>(emptyList())
+    val isWebDavRemoteBackupBusy = MutableStateFlow(false)
+    val onActionDone = MutableEventFlow<ReversibleAction>()
+
+    // 最近一次 WebDAV 操作（类型文案资源ID，发生时间毫秒）
+    val webDavLastAction = MutableStateFlow<Pair<Int, Long>?>(null)
+
+    init {
+        updateSummaryData()
+    }
+
+    fun checkTelegram() {
+        launchJob(Dispatchers.Default) {
+            try {
+                isTelegramCheckLoading.value = true
+                telegramUploader.sendTestMessage()
+                onActionDone.call(ReversibleAction(R.string.connection_ok, null))
+            } finally {
+                isTelegramCheckLoading.value = false
+            }
+        }
+    }
+
+    fun checkWebDav() {
+        launchJob(Dispatchers.Default) {
+            try {
+                isWebDavCheckLoading.value = true
+                webDavUploadBusyMessageRes.value = R.string.webdav_connection_check_in_progress
+                webDavUploader.sendTestConnection()
+                onActionDone.call(ReversibleAction(R.string.connection_ok, null))
+            } finally {
+                isWebDavCheckLoading.value = false
+                webDavUploadBusyMessageRes.value = null
+            }
+        }
+    }
+
+    fun setWebDavEnabled(value: Boolean) {
+        settings.isBackupWebDavUploadEnabled = value
+        if (value) {
+            googleDriveSyncSettings.isSyncEnabled = false
+            launchJob(Dispatchers.Default) {
+                googleDriveSyncScheduler.unschedule()
+            }
+        }
+    }
+
+    fun uploadWebDavNow() {
+        launchJob(Dispatchers.Default) {
+            val output = org.skepsun.kototoro.backups.domain.BackupUtils.createTempFile(appContext)
+            try {
+                webDavUploadBusyMessageRes.value = R.string.webdav_upload_in_progress
+                java.util.zip.ZipOutputStream(output.outputStream()).use {
+                    repository.createBackup(it, null)
+                }
+                // 根据设置决定是否保留本地副本
+                var localCopyFailed = false
+                if (settings.isBackupWebDavKeepLocalCopyEnabled) {
+                    // 本地副本失败不应阻断 WebDAV 上传
+                    runCatching {
+                        backupStorage.put(output)
+                        backupStorage.trim(settings.periodicalBackupMaxCount)
+                    }.onFailure { localCopyFailed = true }
+                }
+                backupWebDavUploadCoordinator.uploadAndCommit(
+                    file = output,
+                    uploadKind = "manual",
+                )
+                onActionDone.call(
+                    ReversibleAction(
+                        if (localCopyFailed) R.string.webdav_upload_success_local_copy_failed
+                        else R.string.webdav_upload_success,
+                        null,
+                    ),
+                )
+                // 仅在保留本地副本时，更新上次本地备份时间展示
+                if (settings.isBackupWebDavKeepLocalCopyEnabled) {
+                    updateLastBackupDate()
+                }
+                updateWebDavLastAction()
+            } catch (e: Exception) {
+                errorEvent.call(e)
+            } finally {
+                webDavUploadBusyMessageRes.value = null
+                output.delete()
+            }
+        }
+    }
+
+    fun restoreWebDavNow(restoreMode: ManualWebDavRestoreMode = ManualWebDavRestoreMode.SNAPSHOT_REPLACE) {
+        launchJob(Dispatchers.Default) {
+            try {
+                webDavRestoreBusyMessageRes.value = R.string.webdav_restore_in_progress
+                val message = webDavManualRestore.restoreLatest(
+                    mode = restoreMode.toRepositoryRestoreMode(),
+                    includeOldGenerations = false,
+                    includeSources = true,
+                ) ?: throw IllegalStateException("No current WebDAV work backups found")
+                onActionDone.call(ReversibleAction(message, null))
+                updateWebDavLastAction()
+            } catch (e: Exception) {
+                Log.e(TAG, "restoreWebDavNow: failed", e)
+                errorEvent.call(e)
+            } finally {
+                webDavRestoreBusyMessageRes.value = null
+            }
+        }
+    }
+
+    fun refreshWebDavRemoteBackups(inspectPayloads: Boolean = false) {
+        launchJob(Dispatchers.Default) {
+            try {
+                isWebDavRemoteBackupBusy.value = true
+                val files = webDavUploader.listAllBackupFiles()
+                    .sortedWith(
+                        compareByDescending<BackupFileInfo> { it.lastModified.time }
+                            .thenByDescending { it.dataVersion ?: Int.MIN_VALUE },
+                    )
+                webDavRemoteBackups.value = files.map { WebDavRemoteBackupState(it) }
+                if (inspectPayloads) {
+                    inspectWebDavRemoteBackups(files)
+                }
+            } catch (e: Exception) {
+                errorEvent.call(e)
+            } finally {
+                isWebDavRemoteBackupBusy.value = false
+            }
+        }
+    }
+
+    fun restoreWebDavRemoteBackup(
+        file: BackupFileInfo,
+        restoreMode: ManualWebDavRestoreMode = ManualWebDavRestoreMode.SNAPSHOT_REPLACE,
+    ) {
+        launchJob(Dispatchers.Default) {
+            try {
+                webDavRestoreBusyMessageRes.value = R.string.webdav_restore_in_progress
+                val message = webDavManualRestore.restore(file, restoreMode.toRepositoryRestoreMode())
+                onActionDone.call(ReversibleAction(message, null))
+                updateWebDavLastAction()
+            } catch (e: Exception) {
+                Log.e(TAG, "restoreWebDavRemoteBackup: failed name=${file.name}", e)
+                errorEvent.call(e)
+            } finally {
+                webDavRestoreBusyMessageRes.value = null
+            }
+        }
+    }
+
+    fun deleteWebDavRemoteBackup(file: BackupFileInfo) {
+        launchJob(Dispatchers.Default) {
+            try {
+                isWebDavRemoteBackupBusy.value = true
+                webDavUploader.deleteRemote(file.name, file.namespace)
+                webDavRemoteBackups.value = webDavRemoteBackups.value.filterNot { it.file.name == file.name }
+                onActionDone.call(ReversibleAction(R.string.webdav_remote_backup_deleted, null))
+            } catch (e: Exception) {
+                errorEvent.call(e)
+            } finally {
+                isWebDavRemoteBackupBusy.value = false
+            }
+        }
+    }
+
+    fun clearWebDavRemoteBackups() {
+        launchJob(Dispatchers.Default) {
+            try {
+                isWebDavRemoteBackupBusy.value = true
+                webDavUploader.listAllBackupFiles().filter { it.isClearedByThisApp() }.forEach { file ->
+                    webDavUploader.deleteRemote(file.name, file.namespace)
+                }
+                webDavRemoteBackups.value = webDavRemoteBackups.value.filterNot { it.file.isClearedByThisApp() }
+                onActionDone.call(ReversibleAction(R.string.webdav_remote_backups_cleared, null))
+            } catch (e: Exception) {
+                errorEvent.call(e)
+            } finally {
+                isWebDavRemoteBackupBusy.value = false
+            }
+        }
+    }
+
+    /** The other edition's backups stay; one of them can still be deleted on its own from the list. */
+    private fun BackupFileInfo.isClearedByThisApp() = namespace.edition == ownRemoteNamespace.edition
+
+    private suspend fun inspectWebDavRemoteBackups(files: List<BackupFileInfo>) {
+        val inspected = files.map { file ->
+            val tempFile = File.createTempFile("webdav_backup_inspect", ".bk.zip", appContext.cacheDir)
+            try {
+                webDavUploader.downloadBackup(file.name, tempFile, file.namespace)
+                runCatching {
+                    BackupPayloadGuard.requireRestorableWorkSnapshot(
+                        file = tempFile,
+                        operation = "WebDAV backup inspection",
+                    )
+                    BackupPayloadGuard.detectEdition(tempFile) ?: file.namespace.edition
+                }.fold(
+                    onSuccess = { WebDavRemoteBackupState(file, WebDavRemoteBackupRestoreStatus.RESTORABLE, it) },
+                    onFailure = { WebDavRemoteBackupState(file, WebDavRemoteBackupRestoreStatus.UNRESTORABLE) },
+                )
+            } finally {
+                if (tempFile.exists()) tempFile.delete()
+            }
+        }
+        webDavRemoteBackups.value = inspected
+    }
+
+    private fun ManualWebDavRestoreMode.toRepositoryRestoreMode(): BackupRepository.RestoreMode {
+        return when (this) {
+            ManualWebDavRestoreMode.SNAPSHOT_REPLACE -> BackupRepository.RestoreMode.SNAPSHOT_REPLACE
+            ManualWebDavRestoreMode.MERGE -> BackupRepository.RestoreMode.MERGE
+        }
+    }
+
+    fun updateSummaryData() {
+        updateBackupsDirectory()
+        updateLastBackupDate()
+        updateWebDavLastAction()
+    }
+
+    private fun updateBackupsDirectory() = launchJob(Dispatchers.Default) {
+        val dir = settings.periodicalBackupDirectory
+        backupsDirectory.value = if (dir != null) {
+            dir.toUserFriendlyString()
+        } else {
+            BackupUtils.getAppBackupDir(appContext).path
+        }
+    }
+
+    private fun updateLastBackupDate() = launchJob(Dispatchers.Default) {
+        lastBackupDate.value = backupStorage.getLastBackupDate()
+    }
+
+    private fun updateWebDavLastAction() = launchJob(Dispatchers.Default) {
+        val upload = settings.backupWebDavLastUploadTime
+        val autoRestore = settings.backupWebDavLastRestoreTime
+        val manualRestore = settings.backupWebDavLastManualRestoreTime
+        val max = listOf(upload, autoRestore, manualRestore).maxOrNull() ?: 0L
+        val label = when (max) {
+            upload -> when (settings.backupWebDavLastUploadKind) {
+                "manual" -> R.string.action_manual_upload
+                else -> R.string.action_auto_upload
+            }
+            autoRestore -> R.string.action_auto_restore
+            manualRestore -> R.string.action_manual_restore
+            else -> null
+        }
+        webDavLastAction.value = label?.let { it to max }
+    }
+
+    private fun Uri.toUserFriendlyString(): String? {
+        val df = DocumentFile.fromTreeUri(appContext, this)
+        if (df?.canWrite() != true) {
+            return null
+        }
+        return resolveFile(appContext)?.path ?: toString()
+    }
+}
