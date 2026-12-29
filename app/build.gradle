@@ -94,6 +94,8 @@ android {
 		androidResources {
 			// https://issuetracker.google.com/issues/408030127
 			generateLocaleConfig = false
+			// Lite ships Arabic and English only; the full table is 18.7 MB on its own.
+			localeFilters += ['ar', 'en']
 		}
 		def localProperties = new Properties()
 		def localPropertiesFile = rootProject.file('local.properties')
