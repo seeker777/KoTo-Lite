@@ -37,7 +37,7 @@ composeCompiler {
 def allAbiFilters = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']
 def requestedTaskNames = gradle.startParameter.taskNames.collect { it.toLowerCase(Locale.ROOT) }
 def debugOnlyAbiBuild = !requestedTaskNames.isEmpty() &&
-	requestedTaskNames.any { it.contains('debug') } &&
+	requestedTaskNames.any { it.contains('debug') || it.contains('benchmark') } &&
 	requestedTaskNames.every { !it.contains('release') && !it.contains('nightly') }
 def lanPairingExperimental = providers.gradleProperty('kototoroLanPairingExperimental').getOrElse('false') == 'true'
 // Official APK workflows explicitly enable this with a complete, verified native artifact.
